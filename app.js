@@ -415,7 +415,7 @@
     }
 
     // App version tag in settings (keep in sync with sw.js CACHE_NAME)
-    const APP_VERSION = 'v195';
+    const APP_VERSION = 'v196';
     const appVersionEl = document.getElementById('app-version');
     if (appVersionEl) appVersionEl.textContent = APP_VERSION;
 
@@ -2173,8 +2173,8 @@
         const timeLabel = anyTraffic ? 'Time (with traffic)' : 'Total Time';
         const trafficDelayTotal = allLegs.reduce((sum, item) => sum + legTrafficDelaySecs(item.leg), 0);
         const trafficStatHtml = (anyTraffic && trafficDelayTotal >= 60)
-            ? `<div class="stat"><div class="stat-value">+${formatDurationSecs(trafficDelayTotal)}</div><div class="stat-label">Traffic Delay</div></div>`
-            : '';
+            ? `<div class="stat stat-traffic"><div class="stat-value">+${formatDurationSecs(trafficDelayTotal)}</div><div class="stat-label">Traffic Delay</div></div>`
+            : `<div class="stat stat-traffic hidden"><div class="stat-value"></div><div class="stat-label">Traffic Delay</div></div>`;
 
         // Breakdown (traffic-aware when available)
         const batchedLegValues = [];
@@ -2202,8 +2202,8 @@
         routeSummary.innerHTML = `
             <div class="summary-stats">
                 <div class="stat">
-                    <div class="stat-value">${timeStr}</div>
-                    <div class="stat-label">${timeLabel}</div>
+                    <div class="stat-value stat-time-value">${timeStr}</div>
+                    <div class="stat-label stat-time-label">${timeLabel}</div>
                 </div>
                 ${trafficStatHtml}
                 <div class="stat">
@@ -2227,7 +2227,7 @@
                 hint.textContent = breakdown.classList.contains('hidden') ? 'Tap for breakdown ▾' : 'Tap to collapse ▴';
             }
         };
-        initBreakdownSplit(routeSummary.querySelector('.route-breakdown'), batchedLegValues);
+        initBreakdownSplit(routeSummary.querySelector('.route-breakdown'), batchedLegValues, allLegs.map(item => item.leg));
 
         // Multiple navigation links
         const navHtml = batchResults.map((batch, i) => {
@@ -2417,12 +2417,20 @@
     // Wire up click-to-split behavior on a rendered breakdown.
     // legValues is an array of { dist, dur } (meters, seconds) for each leg, in order.
     // Clicking a stop shows cumulative distance/time above (Start→stop) and below (stop→End).
-    function initBreakdownSplit(breakdownEl, legValues) {
+    function initBreakdownSplit(breakdownEl, legValues, legs) {
         if (!breakdownEl) return;
         const stopEls = Array.from(breakdownEl.querySelectorAll('.breakdown-stop'));
+        const arrowEls = Array.from(breakdownEl.querySelectorAll('.breakdown-arrow'));
         // stopEls[0] = Start, stopEls[k] = end of leg k-1 (arrives after legValues[k-1])
+        // baseDur = free-flow (no traffic) seconds, used to measure traffic delay.
+        legValues.forEach((lv, i) => {
+            if (lv.baseDur == null) {
+                lv.baseDur = (legs && legs[i] && legs[i].duration) ? legs[i].duration.value : lv.dur;
+            }
+        });
         const totalDist = legValues.reduce((s, l) => s + l.dist, 0);
-        const totalDur = legValues.reduce((s, l) => s + l.dur, 0);
+        // Recomputed when traffic is fetched for a chosen departure time.
+        let totalDur = legValues.reduce((s, l) => s + l.dur, 0);
 
         // ---- Departure time + buffer controls (inserted once at the top) ----
         const controls = document.createElement('div');
@@ -2436,7 +2444,8 @@
                 `<label>Buffer (min)</label>` +
                 `<input type="number" class="buffer-input" min="0" step="1" value="7" aria-label="Buffer minutes per stop">` +
             `</div>` +
-            `<div class="bc-hint">Set a departure time, then tap a stop to see your arrival.</div>`;
+            `<div class="bc-hint">Set a departure time to see traffic for that time, then tap a stop to see your arrival.</div>` +
+            `<div class="bc-traffic-status hidden"></div>`;
         breakdownEl.insertBefore(controls, breakdownEl.firstChild);
 
         const departInput = controls.querySelector('.depart-time-input');
@@ -2446,13 +2455,140 @@
 
         // When depart/buffer change, refresh the currently-selected stop's arrival
         // by toggling it off then on.
-        departInput.addEventListener('change', () => {
+        const refreshSelected = () => {
             const sel = breakdownEl.querySelector('.breakdown-stop.breakdown-selected');
             if (sel) { sel.click(); sel.click(); }
+        };
+
+        // ---- Traffic for the chosen departure time ----
+        // Google omits duration_in_traffic for any request with stopover waypoints,
+        // so multi-stop routes never get traffic from the main request. Instead each
+        // leg is requested on its own (start -> end, no waypoints) for the time the
+        // driver would actually leave that stop (departure + drive + buffers).
+        const statusEl = controls.querySelector('.bc-traffic-status');
+        const summaryEl = breakdownEl.parentElement;
+        let trafficRun = 0;
+
+        const setStatus = (text) => {
+            statusEl.textContent = text || '';
+            statusEl.classList.toggle('hidden', !text);
+        };
+
+        const renderLegArrow = (i) => {
+            const el = arrowEls[i];
+            const lv = legValues[i];
+            if (!el || !legs || !legs[i]) return;
+            let html = `↓ ${legs[i].distance.text} · ${formatDurationSecs(lv.dur)}`;
+            if (lv.traffic) {
+                const delay = lv.dur - lv.baseDur;
+                html += delay >= 60
+                    ? ` 🚦 <span class="breakdown-traffic">(+${formatDurationSecs(delay)} traffic)</span>`
+                    : ` 🚦 <span class="breakdown-traffic-light">(light traffic)</span>`;
+            }
+            el.innerHTML = html;
+        };
+
+        const updateSummaryTotals = (departDate) => {
+            if (!summaryEl) return;
+            const baseTotal = legValues.reduce((s, l) => s + l.baseDur, 0);
+            const anyTraffic = legValues.some(l => l.traffic);
+            const timeVal = summaryEl.querySelector('.stat-time-value');
+            const timeLbl = summaryEl.querySelector('.stat-time-label');
+            const trafficStat = summaryEl.querySelector('.stat-traffic');
+            if (timeVal) timeVal.textContent = formatDurationSecs(totalDur);
+            if (timeLbl) {
+                timeLbl.textContent = anyTraffic
+                    ? `Time (traffic @ ${departDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })})`
+                    : 'Total Time';
+            }
+            if (trafficStat) {
+                const delay = Math.max(0, totalDur - baseTotal);
+                trafficStat.querySelector('.stat-value').textContent = `+${formatDurationSecs(delay)}`;
+                trafficStat.classList.toggle('hidden', !anyTraffic);
+            }
+        };
+
+        const fetchTrafficForDeparture = async () => {
+            const departVal = departInput.value; // "HH:MM"
+            if (!departVal || !legs || legs.length === 0 || typeof google === 'undefined') return;
+            const run = ++trafficRun;
+            const [h, m] = departVal.split(':').map(Number);
+            const depart = new Date();
+            depart.setHours(h, m, 0, 0);
+            // Google rejects departure times in the past, so a time that already
+            // passed today means tomorrow.
+            let tomorrow = false;
+            if (depart.getTime() < Date.now() - 60 * 1000) {
+                depart.setDate(depart.getDate() + 1);
+                tomorrow = true;
+            }
+            const bufferMinPer = Math.max(0, parseInt(bufferInput.value, 10) || 0);
+
+            // When the driver leaves the start of each leg.
+            const legDeparts = [];
+            let t = depart.getTime();
+            for (let i = 0; i < legs.length; i++) {
+                if (i > 0) t += bufferMinPer * 60 * 1000; // service time at the previous stop
+                legDeparts.push(new Date(Math.max(t, Date.now() + 60 * 1000)));
+                t += legValues[i].dur * 1000;
+            }
+
+            const when = depart.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + (tomorrow ? ' tomorrow' : '');
+            setStatus(`Checking traffic for ${when}…`);
+
+            const service = new google.maps.DirectionsService();
+            const requestLeg = (i) => new Promise((resolve) => {
+                service.route({
+                    origin: legs[i].start_location,
+                    destination: legs[i].end_location,
+                    travelMode: google.maps.TravelMode.DRIVING,
+                    drivingOptions: { departureTime: legDeparts[i], trafficModel: 'bestguess' },
+                }, (res, status) => {
+                    const leg = status === google.maps.DirectionsStatus.OK ? res.routes[0].legs[0] : null;
+                    resolve(leg && leg.duration_in_traffic ? leg.duration_in_traffic.value : null);
+                });
+            });
+
+            // Small worker pool so we don't trip the client-side rate limit.
+            const results = new Array(legs.length).fill(null);
+            let next = 0;
+            const worker = async () => {
+                while (next < legs.length) {
+                    const i = next++;
+                    results[i] = await requestLeg(i);
+                }
+            };
+            await Promise.all(Array.from({ length: Math.min(4, legs.length) }, worker));
+            if (run !== trafficRun) return; // a newer departure time was picked meanwhile
+
+            let got = 0;
+            results.forEach((secs, i) => {
+                if (typeof secs === 'number') {
+                    legValues[i].dur = secs;
+                    legValues[i].traffic = true;
+                    got++;
+                } else {
+                    legValues[i].dur = legValues[i].baseDur;
+                    legValues[i].traffic = false;
+                }
+                renderLegArrow(i);
+            });
+            totalDur = legValues.reduce((s, l) => s + l.dur, 0);
+            updateSummaryTotals(depart);
+            setStatus(got > 0
+                ? `🚦 Traffic shown for leaving at ${when}`
+                : `No traffic data for ${when}. Showing normal drive times.`);
+            refreshSelected();
+        };
+
+        departInput.addEventListener('change', () => {
+            refreshSelected();
+            fetchTrafficForDeparture();
         });
         bufferInput.addEventListener('change', () => {
-            const sel = breakdownEl.querySelector('.breakdown-stop.breakdown-selected');
-            if (sel) { sel.click(); sel.click(); }
+            refreshSelected();
+            // Buffers change when later legs start, which changes their traffic.
+            if (departInput.value) fetchTrafficForDeparture();
         });
 
         stopEls.forEach((el, k) => {
@@ -2903,8 +3039,8 @@
         const timeLabel = anyTraffic ? 'Time (with traffic)' : 'Total Time';
         const trafficDelayTotal = legs.reduce((sum, leg) => sum + legTrafficDelaySecs(leg), 0);
         const trafficStatHtml = (anyTraffic && trafficDelayTotal >= 60)
-            ? `<div class="stat"><div class="stat-value">+${formatDurationSecs(trafficDelayTotal)}</div><div class="stat-label">Traffic Delay</div></div>`
-            : '';
+            ? `<div class="stat stat-traffic"><div class="stat-value">+${formatDurationSecs(trafficDelayTotal)}</div><div class="stat-label">Traffic Delay</div></div>`
+            : `<div class="stat stat-traffic hidden"><div class="stat-value"></div><div class="stat-label">Traffic Delay</div></div>`;
 
         // Build leg breakdown HTML
         const routeLegValues = [];
@@ -2933,8 +3069,8 @@
         routeSummary.innerHTML = `
             <div class="summary-stats">
                 <div class="stat">
-                    <div class="stat-value">${timeStr}</div>
-                    <div class="stat-label">${timeLabel}</div>
+                    <div class="stat-value stat-time-value">${timeStr}</div>
+                    <div class="stat-label stat-time-label">${timeLabel}</div>
                 </div>
                 ${trafficStatHtml}
                 <div class="stat">
@@ -2962,7 +3098,7 @@
                 hint.textContent = breakdown.classList.contains('hidden') ? 'Tap for breakdown ▾' : 'Tap to collapse ▴';
             }
         };
-        initBreakdownSplit(routeSummary.querySelector('.route-breakdown'), routeLegValues);
+        initBreakdownSplit(routeSummary.querySelector('.route-breakdown'), routeLegValues, legs);
 
         // Save optimized route for Google Maps navigation link
         optimizedRoute = {
