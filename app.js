@@ -341,6 +341,20 @@
     // The color shows on the circle, in the breakdown and on the map. It does not
     // affect ordering.
     let colorPickerEl = null;
+    let colorPickerAnchor = null;   // the circle the wheel belongs to
+    let colorPickerOpenedAt = 0;
+    let colorPickerScrollY = 0;
+
+    // Center the wheel on its circle, kept fully on screen.
+    function positionColorPicker(picker) {
+        if (!picker || !colorPickerAnchor) return;
+        const EDGE = 78;
+        const rect = colorPickerAnchor.getBoundingClientRect();
+        const cx = Math.min(Math.max(rect.left + rect.width / 2, EDGE), window.innerWidth - EDGE);
+        const cy = Math.min(Math.max(rect.top + rect.height / 2, EDGE), window.innerHeight - EDGE);
+        picker.style.left = cx + 'px';
+        picker.style.top = cy + 'px';
+    }
 
     function closeColorPicker() {
         if (colorPickerEl) {
@@ -352,16 +366,11 @@
     function openColorPicker(numberEl, stop) {
         closeColorPicker();
         const RING = 46;      // distance from center to each swatch (px)
-        const EDGE = 78;      // keep the whole wheel on screen
-        const rect = numberEl.getBoundingClientRect();
-        const cx = Math.min(Math.max(rect.left + rect.width / 2, EDGE), window.innerWidth - EDGE);
-        const cy = Math.min(Math.max(rect.top + rect.height / 2, EDGE), window.innerHeight - EDGE);
-
         const picker = document.createElement('div');
         picker.className = 'color-picker';
         picker.dataset.stopId = String(stop.id);
-        picker.style.left = cx + 'px';
-        picker.style.top = cy + 'px';
+        colorPickerAnchor = numberEl;
+        positionColorPicker(picker);
 
         const current = getStopColor(stop.color).key;
         STOP_COLORS.forEach((c, i) => {
@@ -384,6 +393,8 @@
 
         document.body.appendChild(picker);
         colorPickerEl = picker;
+        colorPickerOpenedAt = Date.now();
+        colorPickerScrollY = window.scrollY;
     }
 
     stopsContainer.addEventListener('click', (e) => {
@@ -406,14 +417,26 @@
         openColorPicker(numberEl, stop);
     });
 
-    // Tap anywhere else, scroll, or resize to close the picker.
+    // Tap anywhere else, or scroll the page, to close the picker.
     document.addEventListener('click', (e) => {
         if (!colorPickerEl) return;
         if (e.target.closest('.color-picker') || e.target.closest('.stop-number')) return;
         closeColorPicker();
     });
-    window.addEventListener('scroll', closeColorPicker, { passive: true });
-    window.addEventListener('resize', closeColorPicker);
+    // On a phone, tapping the circle while typing closes the keyboard, which
+    // resizes and scrolls the page right after the tap. During that moment the
+    // wheel follows the circle instead of closing; after it, a real scroll closes it.
+    window.addEventListener('scroll', () => {
+        if (!colorPickerEl) return;
+        if (Date.now() - colorPickerOpenedAt < 600) {
+            positionColorPicker(colorPickerEl);
+            colorPickerScrollY = window.scrollY;
+            return;
+        }
+        if (Math.abs(window.scrollY - colorPickerScrollY) < 30) return;
+        closeColorPicker();
+    }, { passive: true });
+    window.addEventListener('resize', () => positionColorPicker(colorPickerEl));
 
     // GPS
     function getCurrentLocation() {
@@ -537,7 +560,7 @@
 
 
     // App version tag in settings (keep in sync with sw.js CACHE_NAME)
-    const APP_VERSION = 'v201';
+    const APP_VERSION = 'v202';
     const appVersionEl = document.getElementById('app-version');
     if (appVersionEl) appVersionEl.textContent = APP_VERSION;
 
