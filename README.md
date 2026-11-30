@@ -28,11 +28,10 @@ A Progressive Web App that optimizes multi-stop driving routes for the fastest/s
 
 ### Advanced UI (toggle in Settings)
 
-- 🟠 **Business priority** — swipe right on a stop, tap "Bus" to mark. Businesses always route first.
-- 🟣 **Residence** — swipe right, tap "Res". Residences route after all businesses.
-- 🟡 **Rush** — tap the numbered circle to mark as gold/rush for urgency.
-- 🗺️ **Map filter** — All/Bus/Res tabs above the map to view specific types only.
-- 🎨 **Color-coded** route lines, map markers, and breakdown labels by type.
+- 🟠 **Business priority** — swipe right on a stop to mark it as a business (swipe right again to remove). Businesses always route first.
+- 🎨 **Stop colors** — tap the numbered circle to pick one of 8 colors. The color shows on the circle, in the breakdown and on the map, and doesn't affect the order.
+- 🗺️ **Map filter** — All/Bus/Other tabs above the map to view specific stops only.
+- 🎨 **Color-coded** route lines, map markers, and breakdown labels by stop color.
 - 👆 **Swipe left** on addresses, saved routes, or history cards to delete.
 
 ## How It Works
@@ -42,7 +41,7 @@ A Progressive Web App that optimizes multi-stop driving routes for the fastest/s
 3. **Add your stops** — type and select from autocomplete suggestions
 4. **Pin any stops** you need in a fixed position (📌 button)
 5. **Drag stops** to reorder manually (hold the ☰ handle on mobile)
-6. **Tag stops** (Advanced UI): swipe right for Bus/Res, tap circle for Rush
+6. **Tag stops** (Advanced UI): swipe right for business priority, tap the circle to pick a color
 7. **Tap "Optimize Route"** — reorders stops for the fastest route, businesses first
 8. **Tap the summary bar** to see a breakdown of distance/time between each stop
 9. **Tap "Open in Google Maps"** for turn-by-turn navigation (multiple links for 25+ stop routes)

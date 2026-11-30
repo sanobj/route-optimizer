@@ -10,7 +10,7 @@
     <title>Route Optimizer</title>
     <link rel="manifest" href="manifest.json">
     <link rel="apple-touch-icon" href="icon-192.png">
-    <link rel="stylesheet" href="styles.css?v=196">
+    <link rel="stylesheet" href="styles.css?v=197">
 </head>
 <body>
     <div id="app">
@@ -161,24 +161,14 @@
                     <label for="advanced-ui-toggle">Advanced UI <button type="button" class="info-btn" id="advanced-info-btn">ⓘ</button></label>
                     <input type="checkbox" id="advanced-ui-toggle">
                 </div>
-                <div class="settings-toggle">
-                    <label for="priority-routing-toggle">Business-first priority <button type="button" class="info-btn" id="priority-info-btn">ⓘ</button></label>
-                    <input type="checkbox" id="priority-routing-toggle">
-                </div>
-                <div id="priority-info" class="settings-info hidden">
-                    <p>Controls how Business/Residence tags affect routing:</p>
-                    <p><strong>On (default):</strong> businesses are always visited before residences.</p>
-                    <p><strong>Off:</strong> tags are kept only for color and the map filter — the optimizer finds the single fastest path through all stops, ignoring the tags for ordering.</p>
-                </div>
+
                 <div id="advanced-info" class="settings-info hidden">
                     <p><strong>Advanced UI adds:</strong></p>
-                    <p>• Bus/Res priority (swipe right on a stop to select)</p>
-                    <p class="indent">◦ <span class="info-dot" style="background:#ff8c00;"></span> Business — always optimized first</p>
-                    <p class="indent">◦ <span class="info-dot" style="background:#9c27b0;"></span> Residence — optimized after businesses</p>
-                    <p class="indent">◦ <span class="info-dot" style="background:#4da6ff;"></span> Default — no priority</p>
-                    <p>• Rush (tap the numbered circle to toggle)</p>
-                    <p class="indent">◦ <span class="info-dot" style="background:#ffb74d;"></span> Gold circle = marked as rush</p>
-                    <p>• Color-coded map with All/Bus/Res route toggle</p>
+                    <p>• Business priority (swipe right on a stop; swipe right again to remove)</p>
+                    <p class="indent">◦ <span class="info-dot" style="background:#ff8c00;"></span> Business stops are always routed first</p>
+                    <p>• Stop colors (tap the numbered circle to pick one of 8 colors)</p>
+                    <p class="indent">◦ Shown on the circle, in the breakdown and on the map. Colors don't change the order.</p>
+                    <p>• Map filter: All / Bus / Other</p>
                     <p>• Swipe left on any address to delete it</p>
                 </div>
                 <div class="modal-actions">
@@ -233,7 +223,7 @@
         <div class="map-filter-row hidden" id="map-filter-row">
             <button class="map-filter-btn active" data-filter="all">All</button>
             <button class="map-filter-btn" data-filter="bus">Bus</button>
-            <button class="map-filter-btn" data-filter="res">Res</button>
+            <button class="map-filter-btn" data-filter="other">Other</button>
         </div>
 
         <!-- Map Section -->
@@ -263,6 +253,6 @@
         </div>
     </div>
 
-    <script src="app.js?v=196"></script>
+    <script src="app.js?v=197"></script>
 </body>
 </html>

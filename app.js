@@ -10,9 +10,22 @@
     let aiKey = localStorage.getItem('geminiApiKey') || '';
     let advancedUI = localStorage.getItem('advancedUI') === 'true';
     let darkMode = localStorage.getItem('darkMode') === 'true';
-    // When true (default), businesses route before residences. When false, tags are
-    // kept for color/organization but the optimizer finds the single best path.
-    let priorityRouting = localStorage.getItem('priorityRouting') !== 'false';
+    // The old "Business-first priority" setting was removed: business stops always
+    // route first now. Drop the stale key so it doesn't linger in storage.
+    localStorage.removeItem('priorityRouting');
+
+    // Stop colors (tap the numbered circle). Purely visual: color never affects
+    // ordering. 'blue' is the default and uses the theme's primary color.
+    const STOP_COLORS = [
+        { key: 'blue',   name: 'Blue',   hex: '#1a73e8', text: '#ffffff' },
+        { key: 'gold',   name: 'Gold',   hex: '#ffb300', text: '#000000' },
+        { key: 'red',    name: 'Red',    hex: '#e53935', text: '#ffffff' },
+        { key: 'orange', name: 'Orange', hex: '#f57c00', text: '#ffffff' },
+        { key: 'green',  name: 'Green',  hex: '#43a047', text: '#ffffff' },
+        { key: 'teal',   name: 'Teal',   hex: '#00897b', text: '#ffffff' },
+        { key: 'purple', name: 'Purple', hex: '#8e24aa', text: '#ffffff' },
+        { key: 'pink',   name: 'Pink',   hex: '#d81b60', text: '#ffffff' },
+    ];
 
     // Apply theme immediately to prevent flash
     if (darkMode) document.documentElement.setAttribute('data-theme', 'dark');
@@ -102,7 +115,7 @@
     function addStop() {
         const index = stops.length;
         const stopId = Date.now() + index;
-        stops.push({ id: stopId, address: '', pinned: false, type: 'none' });
+        stops.push({ id: stopId, address: '', pinned: false, type: 'none', color: 'blue' });
 
         const stopEl = document.createElement('div');
         stopEl.className = 'input-row' + (advancedUI ? ' row-default' : '');
@@ -140,6 +153,43 @@
     // Windows/Android, but the dimmed-vs-highlighted styling carries the state.
     function lockIcon(isLocked) {
         return isLocked ? '🔒' : '🔓';
+    }
+
+    // ===== STOP COLOR + BUSINESS STYLING HELPERS =====
+    function getStopColor(key) {
+        return STOP_COLORS.find(c => c.key === key) || STOP_COLORS[0];
+    }
+
+    // Color key from saved data. Older saves used rush:true for gold.
+    function colorKeyFromData(data) {
+        if (data && STOP_COLORS.some(c => c.key === data.color)) return data.color;
+        return (data && data.rush) ? 'gold' : 'blue';
+    }
+
+    // Inline style attribute for a stop circle ('' for the default blue).
+    function stopNumberStyle(colorKey) {
+        const c = getStopColor(colorKey);
+        return c.key === 'blue' ? '' : ` style="background:${c.hex};color:${c.text}"`;
+    }
+
+    function paintStopNumber(numEl, colorKey) {
+        if (!numEl) return;
+        numEl.classList.remove('stop-num-bus', 'stop-num-res', 'stop-num-rush');
+        const c = getStopColor(colorKey);
+        numEl.style.background = c.key === 'blue' ? '' : c.hex;
+        numEl.style.color = c.key === 'blue' ? '' : c.text;
+    }
+
+    // Row class for business priority (Advanced UI only).
+    function rowTypeClass(type) {
+        return advancedUI ? (type === 'bus' ? ' row-bus' : ' row-default') : '';
+    }
+
+    function applyStopRowStyle(row, stop) {
+        if (!row || !stop) return;
+        row.classList.remove('row-default', 'row-bus', 'row-res', 'rush');
+        if (advancedUI) row.classList.add(stop.type === 'bus' ? 'row-bus' : 'row-default');
+        paintStopNumber(row.querySelector('.stop-number'), stop.color);
     }
 
     function togglePin(id) {
@@ -218,7 +268,7 @@
             saveToHistory({
                 origin: origin || '(none)',
                 destination: destination || '(none)',
-                stops: filledStops.map(s => ({ address: s.address, pinned: s.pinned, type: s.type, rush: !!s.rush })),
+                stops: filledStops.map(s => ({ address: s.address, pinned: s.pinned, type: s.type, color: s.color || 'blue' })),
                 totalTime: '-',
                 totalDistance: '-',
                 timestamp: Date.now(),
@@ -263,8 +313,56 @@
         updateOptimizeButton();
     }
 
-    // ===== RUSH TOGGLE (tap circle) =====
-    // Tap the stop number circle to toggle rush (gold)
+    // ===== COLOR PICKER (tap circle) =====
+    // Tapping a stop's numbered circle opens a small ring of colors around it.
+    // The color shows on the circle, in the breakdown and on the map. It does not
+    // affect ordering.
+    let colorPickerEl = null;
+
+    function closeColorPicker() {
+        if (colorPickerEl) {
+            colorPickerEl.remove();
+            colorPickerEl = null;
+        }
+    }
+
+    function openColorPicker(numberEl, stop) {
+        closeColorPicker();
+        const RING = 46;      // distance from center to each swatch (px)
+        const EDGE = 78;      // keep the whole wheel on screen
+        const rect = numberEl.getBoundingClientRect();
+        const cx = Math.min(Math.max(rect.left + rect.width / 2, EDGE), window.innerWidth - EDGE);
+        const cy = Math.min(Math.max(rect.top + rect.height / 2, EDGE), window.innerHeight - EDGE);
+
+        const picker = document.createElement('div');
+        picker.className = 'color-picker';
+        picker.dataset.stopId = String(stop.id);
+        picker.style.left = cx + 'px';
+        picker.style.top = cy + 'px';
+
+        const current = getStopColor(stop.color).key;
+        STOP_COLORS.forEach((c, i) => {
+            const angle = (i / STOP_COLORS.length) * 2 * Math.PI - Math.PI / 2;
+            const swatch = document.createElement('button');
+            swatch.type = 'button';
+            swatch.className = 'color-swatch' + (c.key === current ? ' selected' : '');
+            swatch.style.background = c.hex;
+            swatch.style.transform = `translate(${Math.round(Math.cos(angle) * RING)}px, ${Math.round(Math.sin(angle) * RING)}px)`;
+            swatch.title = c.name;
+            swatch.setAttribute('aria-label', c.name);
+            swatch.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                stop.color = c.key;
+                paintStopNumber(numberEl, c.key);
+                closeColorPicker();
+            });
+            picker.appendChild(swatch);
+        });
+
+        document.body.appendChild(picker);
+        colorPickerEl = picker;
+    }
+
     stopsContainer.addEventListener('click', (e) => {
         if (!advancedUI) return;
         const numberEl = e.target.closest('.stop-number');
@@ -277,13 +375,22 @@
         const stop = stops.find(s => s.id === id);
         if (!stop) return;
 
-        // Toggle rush
-        stop.rush = !stop.rush;
-        row.classList.toggle('rush', stop.rush);
-
-        // Update number circle — rush overrides color
-        numberEl.classList.toggle('stop-num-rush', stop.rush);
+        // Tapping the same circle again closes the picker.
+        if (colorPickerEl && colorPickerEl.dataset.stopId === String(stop.id)) {
+            closeColorPicker();
+            return;
+        }
+        openColorPicker(numberEl, stop);
     });
+
+    // Tap anywhere else, scroll, or resize to close the picker.
+    document.addEventListener('click', (e) => {
+        if (!colorPickerEl) return;
+        if (e.target.closest('.color-picker') || e.target.closest('.stop-number')) return;
+        closeColorPicker();
+    });
+    window.addEventListener('scroll', closeColorPicker, { passive: true });
+    window.addEventListener('resize', closeColorPicker);
 
     // GPS
     function getCurrentLocation() {
@@ -405,17 +512,9 @@
         });
     }
 
-    const priorityInfoBtn = document.getElementById('priority-info-btn');
-    const priorityInfo = document.getElementById('priority-info');
-    if (priorityInfoBtn && priorityInfo) {
-        priorityInfoBtn.addEventListener('click', (e) => {
-            e.preventDefault();
-            priorityInfo.classList.toggle('hidden');
-        });
-    }
 
     // App version tag in settings (keep in sync with sw.js CACHE_NAME)
-    const APP_VERSION = 'v196';
+    const APP_VERSION = 'v197';
     const appVersionEl = document.getElementById('app-version');
     if (appVersionEl) appVersionEl.textContent = APP_VERSION;
 
@@ -445,10 +544,7 @@
         if (aiKeyInput) aiKeyInput.value = aiKey;
         document.getElementById('dark-mode-toggle').checked = darkMode;
         document.getElementById('advanced-ui-toggle').checked = advancedUI;
-        const prToggle = document.getElementById('priority-routing-toggle');
-        if (prToggle) prToggle.checked = priorityRouting;
         if (advancedInfo) advancedInfo.classList.add('hidden');
-        if (priorityInfo) priorityInfo.classList.add('hidden');
         if (apiKeyInfo) apiKeyInfo.classList.add('hidden');
         if (aiKeyInfo) aiKeyInfo.classList.add('hidden');
         settingsModal.classList.remove('hidden');
@@ -482,12 +578,6 @@
         localStorage.setItem('advancedUI', advancedUI.toString());
         applyAdvancedUI();
 
-        // Save business-first priority setting
-        const prToggle = document.getElementById('priority-routing-toggle');
-        if (prToggle) {
-            priorityRouting = prToggle.checked;
-            localStorage.setItem('priorityRouting', priorityRouting.toString());
-        }
 
         closeSettings();
         loadGoogleMaps();
@@ -536,7 +626,7 @@
         } else {
             // Add row-default to any rows that don't already have a type class
             stopsContainer.querySelectorAll('.input-row').forEach(el => {
-                if (!el.classList.contains('row-bus') && !el.classList.contains('row-res')) {
+                if (!el.classList.contains('row-bus')) {
                     el.classList.add('row-default');
                 }
             });
@@ -820,7 +910,7 @@
         document.addEventListener('mouseup', onMouseUp);
     });
 
-    // ===== SWIPE TO DELETE (left) & RUSH (right) — Advanced UI =====
+    // ===== SWIPE LEFT TO DELETE, SWIPE RIGHT TO TOGGLE BUSINESS — Advanced UI =====
     let swipeState = null;
 
     function initSwipeDelete(container) {
@@ -866,9 +956,9 @@
                 swipeState.row.style.transform = `translateX(${swipeState.currentX}px)`;
                 swipeState.row.style.transition = 'none';
 
-                // Remove any rush bg
-                let rushBg = swipeState.row.nextElementSibling;
-                if (rushBg && rushBg.classList.contains('swipe-rush-bg')) rushBg.remove();
+                // Remove any business bg
+                let busBg = swipeState.row.nextElementSibling;
+                if (busBg && busBg.classList.contains('swipe-bus-bg')) busBg.remove();
 
                 // Show delete background
                 let bg = swipeState.row.previousElementSibling;
@@ -882,8 +972,8 @@
                 bg.style.top = swipeState.row.offsetTop + 'px';
             }
 
-            // Swipe right (bus/res selector)
-            if (dx > 10) {
+            // Swipe right (toggle business priority). Only real stop rows, not start/end.
+            if (dx > 10 && swipeState.row.dataset.id) {
                 swipeState.swiping = true;
                 swipeState.direction = 'right';
                 e.preventDefault();
@@ -895,14 +985,17 @@
                 let delBg = swipeState.row.previousElementSibling;
                 if (delBg && delBg.classList.contains('swipe-delete-bg')) delBg.remove();
 
-                // Show bus/res selector background
+                // Show what releasing will do (a label, not a button)
                 let bg = swipeState.row.nextElementSibling;
-                if (!bg || !bg.classList.contains('swipe-type-bg')) {
+                if (!bg || !bg.classList.contains('swipe-bus-bg')) {
+                    const swStop = stops.find(s => s.id === Number(swipeState.row.dataset.id));
+                    const isBus = !!(swStop && swStop.type === 'bus');
                     bg = document.createElement('div');
-                    bg.className = 'swipe-type-bg';
-                    bg.innerHTML = '<button class="swipe-type-btn swipe-bus-btn">Bus</button><button class="swipe-type-btn swipe-res-btn">Res</button>';
+                    bg.className = 'swipe-bus-bg' + (isBus ? ' swipe-bus-remove' : '');
+                    bg.textContent = isBus ? 'Remove business' : 'Business';
                     swipeState.row.parentElement.insertBefore(bg, swipeState.row.nextSibling);
                 }
+                bg.classList.toggle('armed', swipeState.currentX > 80);
                 bg.style.height = swipeState.row.offsetHeight + 'px';
                 bg.style.top = swipeState.row.offsetTop + 'px';
             }
@@ -937,44 +1030,21 @@
                     row.style.transition = '';
                 }, 200);
             } else if (direction === 'right' && currentX > 80) {
-                // Hold row open — show bus/res selector, wait for tap
-                row.style.transition = 'transform 0.2s ease';
-                row.style.transform = 'translateX(120px)';
-
-                const bg = row.nextElementSibling;
-                if (bg && bg.classList.contains('swipe-type-bg')) {
-                    const id = Number(row.dataset.id);
-                    const stop = stops.find(s => s.id === id);
-
-                    const closePanel = (newType) => {
-                        if (stop && newType !== undefined) {
-                            stop.type = newType;
-                            // Update circle color
-                            const numEl = row.querySelector('.stop-number');
-                            if (numEl) {
-                                numEl.classList.remove('stop-num-bus', 'stop-num-res');
-                                if (newType === 'bus') numEl.classList.add('stop-num-bus');
-                                else if (newType === 'res') numEl.classList.add('stop-num-res');
-                            }
-                            // Update row border
-                            row.classList.remove('row-default', 'row-bus', 'row-res');
-                            if (newType === 'bus') row.classList.add('row-bus');
-                            else if (newType === 'res') row.classList.add('row-res');
-                            else row.classList.add('row-default');
-                        }
-                        // Snap back
-                        row.style.transition = 'transform 0.2s ease';
-                        row.style.transform = 'translateX(0)';
-                        setTimeout(() => {
-                            row.style.transform = '';
-                            row.style.transition = '';
-                            if (bg) bg.remove();
-                        }, 200);
-                    };
-
-                    bg.querySelector('.swipe-bus-btn').onclick = () => closePanel(stop.type === 'bus' ? 'none' : 'bus');
-                    bg.querySelector('.swipe-res-btn').onclick = () => closePanel(stop.type === 'res' ? 'none' : 'res');
+                // Toggle business priority on release, then snap back.
+                const id = Number(row.dataset.id);
+                const stop = stops.find(s => s.id === id);
+                if (stop) {
+                    stop.type = stop.type === 'bus' ? 'none' : 'bus';
+                    applyStopRowStyle(row, stop);
                 }
+                row.style.transition = 'transform 0.2s ease';
+                row.style.transform = 'translateX(0)';
+                setTimeout(() => {
+                    row.style.transform = '';
+                    row.style.transition = '';
+                    const bg = row.nextElementSibling;
+                    if (bg && bg.classList.contains('swipe-bus-bg')) bg.remove();
+                }, 200);
             } else {
                 // Snap back
                 row.style.transition = 'transform 0.2s ease';
@@ -984,8 +1054,8 @@
                     row.style.transition = '';
                     const bg = row.previousElementSibling;
                     if (bg && bg.classList.contains('swipe-delete-bg')) bg.remove();
-                    const typeBg = row.nextElementSibling;
-                    if (typeBg && typeBg.classList.contains('swipe-type-bg')) typeBg.remove();
+                    const busBg = row.nextElementSibling;
+                    if (busBg && busBg.classList.contains('swipe-bus-bg')) busBg.remove();
                 }, 200);
             }
         });
@@ -1117,35 +1187,22 @@
         // Separate pinned and unpinned stops
         const pinnedStops = filledStops.filter(s => s.pinned);
 
-        // "Effective type" for ORDERING. When priority routing is off, we treat
-        // every stop as untyped so the optimizer finds the single best path —
-        // the bus/res labels are kept only for color/filtering, not ordering.
-        const typeFor = (s) => (priorityRouting ? (s.type || 'none') : 'none');
+        // Pre-sort: business-priority stops come before all other stops.
+        // Pinned stops stay in their exact positions. Stop color never affects order.
+        const unpinnedBus = filledStops.filter(s => !s.pinned && s.type === 'bus');
+        const unpinnedNone = filledStops.filter(s => !s.pinned && s.type !== 'bus');
 
-        // Pre-sort: reorder unpinned stops so businesses come before residences.
-        // Pinned stops stay in their exact positions. Skipped when priority is off.
-        const unpinnedBus = filledStops.filter(s => !s.pinned && typeFor(s) === 'bus');
-        const unpinnedRes = filledStops.filter(s => !s.pinned && typeFor(s) === 'res');
-        const unpinnedNone = filledStops.filter(s => !s.pinned && typeFor(s) === 'none');
-
-        let stopsForOptimize;
-        if (!priorityRouting) {
-            // No priority: keep the user's current order as the starting point and
-            // let the optimizer reorder everything freely.
-            stopsForOptimize = filledStops.slice();
-        } else {
-            const sortedFilledStops = [];
-            const unpinnedSorted = [...unpinnedBus, ...unpinnedNone, ...unpinnedRes];
-            let unpinnedIdx = 0;
-            for (let i = 0; i < filledStops.length; i++) {
-                if (filledStops[i].pinned) {
-                    sortedFilledStops.push(filledStops[i]);
-                } else {
-                    sortedFilledStops.push(unpinnedSorted[unpinnedIdx++]);
-                }
+        const sortedFilledStops = [];
+        const unpinnedSorted = [...unpinnedBus, ...unpinnedNone];
+        let unpinnedIdx = 0;
+        for (let i = 0; i < filledStops.length; i++) {
+            if (filledStops[i].pinned) {
+                sortedFilledStops.push(filledStops[i]);
+            } else {
+                sortedFilledStops.push(unpinnedSorted[unpinnedIdx++]);
             }
-            stopsForOptimize = sortedFilledStops;
         }
+        const stopsForOptimize = sortedFilledStops;
 
         // If more than 23 waypoints, use batched optimization
         const MAX_WAYPOINTS = 23;
@@ -1166,7 +1223,7 @@
 
                 if (pinnedStops.length === 0) {
                     // Optimize bus stops and res stops separately to keep bus first
-                    const hasMixedTypes = unpinnedBus.length > 0 && (unpinnedRes.length > 0 || unpinnedNone.length > 0);
+                    const hasMixedTypes = unpinnedBus.length > 0 && unpinnedNone.length > 0;
                     if (hasMixedTypes) {
                         optimizeWithPinnedStops(origin, dest, stopsWithoutDest);
                     } else {
@@ -1179,7 +1236,7 @@
         } else {
             // Have a fixed destination (round-trip or address)
             if (pinnedStops.length === 0) {
-                const hasMixedTypes = unpinnedBus.length > 0 && (unpinnedRes.length > 0 || unpinnedNone.length > 0);
+                const hasMixedTypes = unpinnedBus.length > 0 && unpinnedNone.length > 0;
                 if (hasMixedTypes) {
                     optimizeWithPinnedStops(origin, destination, stopsForOptimize);
                 } else {
@@ -1655,10 +1712,8 @@
     // while using real road distances for the best in-group order.
     async function runTrueOptimization(origin, destination, filledStops) {
         try {
-            // When priority routing is off, nothing is treated as a business, so all
-            // stops fall into one group and get a single globally-optimal ordering.
-            const busStops = priorityRouting ? filledStops.filter(s => s.type === 'bus') : [];
-            const otherStops = priorityRouting ? filledStops.filter(s => s.type !== 'bus') : filledStops.slice();
+            const busStops = filledStops.filter(s => s.type === 'bus');
+            const otherStops = filledStops.filter(s => s.type !== 'bus');
             const busAddresses = busStops.map(s => s.address.trim());
             const otherAddresses = otherStops.map(s => s.address.trim());
 
@@ -1780,9 +1835,7 @@
                 currentType = null;
             } else {
                 // Check for type boundary (bus -> non-bus or non-bus -> bus).
-                // When priority routing is off, treat all as one group (no boundary).
-                const stopType = stop.type || 'none';
-                const effectiveType = (priorityRouting && stopType === 'bus') ? 'bus' : 'other';
+                const effectiveType = stop.type === 'bus' ? 'bus' : 'other';
 
                 if (currentType !== null && effectiveType !== currentType && currentUnpinned.length > 0) {
                     // Type boundary — end the current segment
@@ -1893,13 +1946,10 @@
         const MAX_WAYPOINTS = 23;
 
         try {
-            // Step 1: Separate stops by pin status and type. When priority routing
-            // is off, no stop counts as a business, so they're ordered as one group.
+            // Step 1: Separate stops by pin status and business priority.
             const pinnedStops = stopsForOptimize.filter(s => s.pinned);
-            const busStops = priorityRouting ? stopsForOptimize.filter(s => !s.pinned && s.type === 'bus') : [];
-            const otherStops = priorityRouting
-                ? stopsForOptimize.filter(s => !s.pinned && s.type !== 'bus')
-                : stopsForOptimize.filter(s => !s.pinned);
+            const busStops = stopsForOptimize.filter(s => !s.pinned && s.type === 'bus');
+            const otherStops = stopsForOptimize.filter(s => !s.pinned && s.type !== 'bus');
 
             const busAddresses = busStops.map(s => s.address.trim());
             const otherAddresses = otherStops.map(s => s.address.trim());
@@ -1930,7 +1980,7 @@
             // Map ordered addresses back to stop objects (for markers/colors)
             const orderedStopObjs = orderedAddresses.map(addr => {
                 const match = stopsForOptimize.find(s => s.address.trim() === addr);
-                return { stop: match || { address: addr, type: 'none', rush: false } };
+                return { stop: match || { address: addr, type: 'none', color: 'blue' } };
             });
 
             // Handle pinned stops: keep at their absolute user positions
@@ -2093,8 +2143,9 @@
                 if (polylineStopIdx < filledStopsAfterReorder.length) {
                     const stop = filledStopsAfterReorder[polylineStopIdx];
                     if (stop) {
-                        if (stop.type === 'bus') { strokeColor = '#ff8c00'; legType = 'bus'; }
-                        else if (stop.type === 'res') { strokeColor = '#9c27b0'; legType = 'res'; }
+                        const sc = getStopColor(stop.color);
+                        if (sc.key !== 'blue') strokeColor = sc.hex;
+                        if (stop.type === 'bus') legType = 'bus';
                     }
                     polylineStopIdx++;
                 }
@@ -2114,46 +2165,33 @@
         const firstLeg = allLegs[0].leg;
         addCustomMarker(firstLeg.start_location, '📍', 'Start');
 
-        // Add numbered markers for each stop with type/rush colors
+        // Add numbered markers for each stop in the stop's chosen color
         let stopNum = 1;
         allLegs.forEach((item, i) => {
             const isLast = i === allLegs.length - 1;
             const label = isLast ? '●' : String(stopNum);
             let color;
             let markerType = 'none';
-            let isRush = false;
 
             if (isLast) {
                 color = '#ea4335';
                 markerType = 'end';
-                // In No End mode, last stop is a user stop — check for rush/type
+                // In No End mode, last stop is a user stop — use its color if one was picked
                 if (endMode === 'none') {
                     const lastStop = filledStopsAfterReorder[filledStopsAfterReorder.length - 1];
                     if (lastStop) {
-                        if (lastStop.rush) isRush = true;
-                        if (lastStop.type === 'bus') { color = '#ff8c00'; markerType = 'bus'; }
-                        else if (lastStop.type === 'res') { color = '#9c27b0'; markerType = 'res'; }
+                        const lc = getStopColor(lastStop.color);
+                        if (lc.key !== 'blue') color = lc.hex;
+                        if (lastStop.type === 'bus') markerType = 'bus';
                     }
                 }
             } else {
                 // Match to reordered stops array
                 const stop = filledStopsAfterReorder[i];
-                if (stop) {
-                    if (stop.type === 'bus') {
-                        color = '#ff8c00';
-                        markerType = 'bus';
-                    } else if (stop.type === 'res') {
-                        color = '#9c27b0';
-                        markerType = 'res';
-                    } else {
-                        color = '#1a73e8';
-                    }
-                    isRush = !!stop.rush;
-                } else {
-                    color = '#1a73e8';
-                }
+                color = getStopColor(stop && stop.color).hex;
+                if (stop && stop.type === 'bus') markerType = 'bus';
             }
-            addNumberedMarker(item.leg.end_location, label, color, item.leg.end_address, markerType, isRush);
+            addNumberedMarker(item.leg.end_location, label, color, item.leg.end_address, markerType);
             if (!isLast) stopNum++;
         });
 
@@ -2186,15 +2224,16 @@
             batchedLegValues.push({ dist: item.leg.distance.value, dur: legDurationSecs(item.leg) });
             breakdownHtml += `<div class="breakdown-arrow">↓ ${item.leg.distance.text} · ${legDurationText(item.leg)}${legHasTraffic(item.leg) ? ' 🚦' : ''}${legTrafficDelayHtml(item.leg)}</div>`;
             const label = isLast ? 'End' : `${legNum}`;
-            let cls = isLast ? 'breakdown-end' : '';
-            // Box color = type (bus/res); number color = gold if rush. Advanced UI only.
-            if (!isLast && advancedUI) {
+            const cls = isLast ? 'breakdown-end' : '';
+            // Label color = the stop's chosen color; business stops get a tag.
+            let labelStyle = '';
+            let busTag = '';
+            if (!isLast) {
                 const stop = filledStopsAfterReorder[i];
-                if (stop && stop.type === 'bus') cls = 'breakdown-bus';
-                else if (stop && stop.type === 'res') cls = 'breakdown-res';
-                if (stop && stop.rush) cls += ' breakdown-rush';
+                labelStyle = stopNumberStyle(stop && stop.color);
+                if (advancedUI && stop && stop.type === 'bus') busTag = ' <span class="breakdown-bus-tag">Business</span>';
             }
-            breakdownHtml += `<div class="breakdown-stop"><span class="breakdown-label ${cls}">${label}</span> ${item.leg.end_address}</div>`;
+            breakdownHtml += `<div class="breakdown-stop"><span class="breakdown-label ${cls}"${labelStyle}>${label}</span>${busTag} ${item.leg.end_address}</div>`;
             if (!isLast) legNum++;
         });
         breakdownHtml += '</div>';
@@ -2266,7 +2305,7 @@
         saveToHistory({
             origin: firstLeg.start_address,
             destination: allLegs[allLegs.length - 1].leg.end_address,
-            stops: filledStopsForHistory.map(s => ({ address: s.address, pinned: s.pinned, type: s.type, rush: !!s.rush })),
+            stops: filledStopsForHistory.map(s => ({ address: s.address, pinned: s.pinned, type: s.type, color: s.color || 'blue' })),
             totalTime: timeStr,
             totalDistance: distanceMiles + ' mi',
             timestamp: Date.now(),
@@ -2689,9 +2728,11 @@
         });
     }
 
-    function addNumberedMarker(position, label, color, address, stopType, isRush) {
-        const innerFill = isRush ? '#ffb74d' : 'white';
-        const textFill = isRush ? '#000' : color;
+    function addNumberedMarker(position, label, color, address, stopType) {
+        const innerFill = 'white';
+        // Light colors (gold) are hard to read on white, so use black for those.
+        const light = STOP_COLORS.some(c => c.hex === color && c.text === '#000000');
+        const textFill = light ? '#000' : color;
         const svg = `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(`
             <svg xmlns="http://www.w3.org/2000/svg" width="32" height="40" viewBox="0 0 32 40">
                 <path d="M16 0C7.2 0 0 7.2 0 16c0 12 16 24 16 24s16-12 16-24C32 7.2 24.8 0 16 0z" fill="${color}"/>
@@ -2752,8 +2793,8 @@
                 item.marker.setVisible(true);
             } else if (filter === 'bus') {
                 item.marker.setVisible(item.type === 'bus' || item.type === 'start');
-            } else if (filter === 'res') {
-                item.marker.setVisible(item.type === 'res' || item.type === 'start');
+            } else if (filter === 'other') {
+                item.marker.setVisible(item.type !== 'bus');
             }
         });
         // Show/hide polylines
@@ -2763,8 +2804,8 @@
                     item.polyline.setVisible(true);
                 } else if (filter === 'bus') {
                     item.polyline.setVisible(item.type === 'bus' || item.type === 'start');
-                } else if (filter === 'res') {
-                    item.polyline.setVisible(item.type === 'res' || item.type === 'end');
+                } else if (filter === 'other') {
+                    item.polyline.setVisible(item.type !== 'bus');
                 }
             });
         }
@@ -2845,11 +2886,11 @@
         stopsContainer.innerHTML = '';
         stops.forEach((stop, index) => {
             const stopEl = document.createElement('div');
-            stopEl.className = 'input-row' + (stop.pinned ? ' pinned' : '') + (stop.rush ? ' rush' : '') + (advancedUI ? (stop.type === 'bus' ? ' row-bus' : stop.type === 'res' ? ' row-res' : ' row-default') : '');
+            stopEl.className = 'input-row' + (stop.pinned ? ' pinned' : '') + rowTypeClass(stop.type);
             stopEl.dataset.id = stop.id;
             stopEl.innerHTML = `
                 <button class="pin-btn ${stop.pinned ? 'locked' : ''}" aria-label="Lock this stop" data-id="${stop.id}" title="${stop.pinned ? 'Locked — tap to unlock' : 'Tap to lock this stop in place'}">${lockIcon(stop.pinned)}</button>
-                <span class="stop-number ${stop.type === 'bus' ? 'stop-num-bus' : stop.type === 'res' ? 'stop-num-res' : ''}" data-id="${stop.id}">${index + 1}</span>
+                <span class="stop-number" data-id="${stop.id}"${stopNumberStyle(stop.color)}>${index + 1}</span>
                 <input type="text" class="stop-input" placeholder="Enter destination address" autocomplete="new-password" data-id="${stop.id}" value="${stop.address}">
                 <span class="drag-handle" data-id="${stop.id}">≡</span>
                 <button class="remove-btn" aria-label="Remove stop" data-id="${stop.id}">✕</button>
@@ -2942,38 +2983,29 @@
         // Start marker (green)
         addCustomMarker(legs[0].start_location, '📍', 'Start');
 
-        // Intermediate stops (numbered) — color by type
+        // Intermediate stops (numbered) — in each stop's chosen color
         legs.forEach((leg, i) => {
             const isLast = i === legs.length - 1;
             const label = isLast ? '●' : String(i + 1);
             let color;
             let markerType = 'none';
-            let isRush = false;
             if (isLast) {
                 color = '#ea4335'; // red for end
                 markerType = 'end';
-                // In No End mode, the last stop is a user stop — check for rush
+                // In No End mode, the last stop is a user stop — use its color if one was picked
                 if (endMode === 'none') {
                     const lastStop = stops[stops.length - 1];
-                    if (lastStop && lastStop.rush) isRush = true;
-                    if (lastStop && lastStop.type === 'bus') { color = '#ff8c00'; markerType = 'bus'; }
-                    else if (lastStop && lastStop.type === 'res') { color = '#9c27b0'; markerType = 'res'; }
+                    const lc = getStopColor(lastStop && lastStop.color);
+                    if (lc.key !== 'blue') color = lc.hex;
+                    if (lastStop && lastStop.type === 'bus') markerType = 'bus';
                 }
             } else {
-                // Match stop type by index in the reordered stops array
+                // Match by index in the reordered stops array
                 const stop = stops[i];
-                if (stop && stop.type === 'bus') {
-                    color = '#ff8c00'; // orange for business
-                    markerType = 'bus';
-                } else if (stop && stop.type === 'res') {
-                    color = '#9c27b0'; // purple for residence
-                    markerType = 'res';
-                } else {
-                    color = '#1a73e8'; // blue default
-                }
-                if (stop && stop.rush) isRush = true;
+                color = getStopColor(stop && stop.color).hex;
+                if (stop && stop.type === 'bus') markerType = 'bus';
             }
-            addNumberedMarker(leg.end_location, label, color, leg.end_address, markerType, isRush);
+            addNumberedMarker(leg.end_location, label, color, leg.end_address, markerType);
         });
 
         // Draw per-leg polylines with type info for filtering
@@ -2983,21 +3015,16 @@
         window._routePolylines = [];
 
         legs.forEach((leg, i) => {
-            // Determine the type of this leg based on the destination stop
-            let legType = 'none';
-            if (i < legs.length - 1) {
-                const stop = stops[i];
-                if (stop) legType = stop.type || 'none';
-            } else {
-                // Last leg — use the type of the last waypoint stop (or 'res' if going to end)
-                const lastWaypointStop = stops[stops.length - 1];
-                legType = (lastWaypointStop && lastWaypointStop.type) || 'end';
-            }
+            // Type and color of this leg come from the stop it leads to.
+            // In No End mode the last leg leads to the last stop; otherwise to the end.
+            let legStop = null;
+            if (i < legs.length - 1) legStop = stops[i];
+            else if (endMode === 'none') legStop = stops[stops.length - 1];
+            let legType = legStop ? (legStop.type === 'bus' ? 'bus' : 'none') : 'end';
 
-            // Determine color
             let strokeColor = '#4285F4'; // default blue
-            if (legType === 'bus') strokeColor = '#ff8c00';
-            else if (legType === 'res') strokeColor = '#9c27b0';
+            const legColor = getStopColor(legStop && legStop.color);
+            if (legStop && legColor.key !== 'blue') strokeColor = legColor.hex;
 
             // Build path from leg steps
             const path = [];
@@ -3053,15 +3080,16 @@
             breakdownHtml += `<div class="breakdown-arrow">↓ ${leg.distance.text} · ${legDurationText(leg)}${legHasTraffic(leg) ? ' 🚦' : ''}${legTrafficDelayHtml(leg)}</div>`;
             const isLast = i === legs.length - 1;
             const label = isLast ? 'End' : `${i + 1}`;
-            let cls = isLast ? 'breakdown-end' : '';
-            // Box color = type (bus/res); number color = gold if rush. Advanced UI only.
-            if (!isLast && advancedUI) {
+            const cls = isLast ? 'breakdown-end' : '';
+            // Label color = the stop's chosen color; business stops get a tag.
+            let labelStyle = '';
+            let busTag = '';
+            if (!isLast) {
                 const stop = stops[i];
-                if (stop && stop.type === 'bus') cls = 'breakdown-bus';
-                else if (stop && stop.type === 'res') cls = 'breakdown-res';
-                if (stop && stop.rush) cls += ' breakdown-rush';
+                labelStyle = stopNumberStyle(stop && stop.color);
+                if (advancedUI && stop && stop.type === 'bus') busTag = ' <span class="breakdown-bus-tag">Business</span>';
             }
-            breakdownHtml += `<div class="breakdown-stop"><span class="breakdown-label ${cls}">${label}</span> ${leg.end_address}</div>`;
+            breakdownHtml += `<div class="breakdown-stop"><span class="breakdown-label ${cls}"${labelStyle}>${label}</span>${busTag} ${leg.end_address}</div>`;
         });
         breakdownHtml += '</div>';
 
@@ -3115,7 +3143,7 @@
         saveToHistory({
             origin: legs[0].start_address,
             destination: legs[legs.length - 1].end_address,
-            stops: filledStopsForHistory.map(s => ({ address: s.address, pinned: s.pinned, type: s.type, rush: !!s.rush })),
+            stops: filledStopsForHistory.map(s => ({ address: s.address, pinned: s.pinned, type: s.type, color: s.color || 'blue' })),
             totalTime: timeStr,
             totalDistance: distanceMiles + ' mi',
             timestamp: Date.now(),
@@ -3193,7 +3221,7 @@
         const destination = endMode === 'address' ? endInput.value.trim() : '';
         const waypoints = stops
             .filter(s => s.address.trim().length > 0)
-            .map(s => ({ address: s.address.trim(), pinned: s.pinned, type: s.type || 'none', rush: !!s.rush }));
+            .map(s => ({ address: s.address.trim(), pinned: s.pinned, type: s.type || 'none', color: s.color || 'blue' }));
 
         if (!origin || waypoints.length === 0) {
             alert('Nothing to save. Enter addresses first.');
@@ -3222,7 +3250,7 @@
             origin: origin,
             destination: destination,
             endMode: endMode,
-            stops: waypoints.map(s => ({ address: s.address, pinned: s.pinned, type: s.type || 'none', rush: !!s.rush })),
+            stops: waypoints.map(s => ({ address: s.address, pinned: s.pinned, type: s.type || 'none', color: s.color || 'blue' })),
             createdAt: new Date().toLocaleDateString(),
         };
 
@@ -3268,20 +3296,19 @@
         // Add saved stops
         route.stops.forEach((stopData, i) => {
             const address = typeof stopData === 'string' ? stopData : stopData.address || stopData;
-            const type = (typeof stopData === 'object' && stopData.type) ? stopData.type : 'none';
+            const type = (typeof stopData === 'object' && stopData.type === 'bus') ? 'bus' : 'none';
             const pinned = (typeof stopData === 'object' && stopData.pinned) ? true : (route.pinnedIndices ? route.pinnedIndices.includes(i) : false);
-            const rush = (typeof stopData === 'object' && stopData.rush) ? true : false;
+            const color = (typeof stopData === 'object') ? colorKeyFromData(stopData) : 'blue';
             const index = stops.length;
             const stopId = Date.now() + index + Math.random();
-            stops.push({ id: stopId, address: address, pinned: pinned, type: type, rush: rush });
+            stops.push({ id: stopId, address: address, pinned: pinned, type: type, color: color });
 
             const stopEl = document.createElement('div');
-            stopEl.className = 'input-row' + (pinned ? ' pinned' : '') + (rush ? ' rush' : '') + (advancedUI ? (type === 'bus' ? ' row-bus' : type === 'res' ? ' row-res' : ' row-default') : '');
+            stopEl.className = 'input-row' + (pinned ? ' pinned' : '') + rowTypeClass(type);
             stopEl.dataset.id = stopId;
-            const numClass = type === 'bus' ? 'stop-num-bus' : type === 'res' ? 'stop-num-res' : '';
             stopEl.innerHTML = `
                 <button class="pin-btn ${pinned ? 'locked' : ''}" aria-label="Lock this stop" data-id="${stopId}" title="${pinned ? 'Locked — tap to unlock' : 'Tap to lock this stop in place'}">${lockIcon(pinned)}</button>
-                <span class="stop-number ${numClass}" data-id="${stopId}">${index + 1}</span>
+                <span class="stop-number" data-id="${stopId}"${stopNumberStyle(color)}>${index + 1}</span>
                 <input type="text" class="stop-input" placeholder="Enter destination address" autocomplete="new-password" data-id="${stopId}" value="${address}">
                 <span class="drag-handle" data-id="${stopId}">≡</span>
                 <button class="remove-btn" aria-label="Remove stop" data-id="${stopId}">✕</button>
@@ -3469,19 +3496,18 @@
         allStops.forEach(stopData => {
             const address = typeof stopData === 'string' ? stopData : stopData.address;
             const pinned = typeof stopData === 'string' ? false : !!stopData.pinned;
-            const rush = typeof stopData === 'string' ? false : !!stopData.rush;
-            const type = (typeof stopData === 'object' && stopData.type) ? stopData.type : 'none';
+            const color = typeof stopData === 'string' ? 'blue' : colorKeyFromData(stopData);
+            const type = (typeof stopData === 'object' && stopData.type === 'bus') ? 'bus' : 'none';
             const index = stops.length;
             const stopId = Date.now() + index + Math.random();
-            stops.push({ id: stopId, address: address, pinned: pinned, type: type, rush: rush });
+            stops.push({ id: stopId, address: address, pinned: pinned, type: type, color: color });
 
             const stopEl = document.createElement('div');
-            stopEl.className = 'input-row' + (pinned ? ' pinned' : '') + (rush ? ' rush' : '') + (advancedUI ? (type === 'bus' ? ' row-bus' : type === 'res' ? ' row-res' : ' row-default') : '');
+            stopEl.className = 'input-row' + (pinned ? ' pinned' : '') + rowTypeClass(type);
             stopEl.dataset.id = stopId;
-            const numClass = type === 'bus' ? 'stop-num-bus' : type === 'res' ? 'stop-num-res' : '';
             stopEl.innerHTML = `
                 <button class="pin-btn ${pinned ? 'locked' : ''}" aria-label="Lock this stop" data-id="${stopId}" title="${pinned ? 'Locked — tap to unlock' : 'Tap to lock this stop in place'}">${lockIcon(pinned)}</button>
-                <span class="stop-number ${numClass}" data-id="${stopId}">${index + 1}</span>
+                <span class="stop-number" data-id="${stopId}"${stopNumberStyle(color)}>${index + 1}</span>
                 <input type="text" class="stop-input" placeholder="Enter destination address" autocomplete="new-password" data-id="${stopId}" value="${address}">
                 <span class="drag-handle" data-id="${stopId}">≡</span>
                 <button class="remove-btn" aria-label="Remove stop" data-id="${stopId}">✕</button>
@@ -3630,7 +3656,7 @@
                 address: s.address.trim(),
                 pinned: !!s.pinned,
                 type: s.type || 'none',
-                rush: !!s.rush,
+                color: s.color || 'blue',
             })),
             optimizedRoute: lastRouteContext,
         };
@@ -3652,30 +3678,30 @@ ALWAYS reply with a single JSON object (no markdown, no code fences) of this exa
 }
 
 Each stop also has attributes the user can set, and so can you:
-- "category": "bus" (business), "res" (residence), or "none". Businesses are always routed before residences.
-- "rush": true/false — marks a stop as urgent/high-priority (shown in gold).
+- "category": "bus" (business priority) or "none". Business stops are always routed before all other stops.
+- "color": one of blue, gold, red, orange, green, teal, purple, pink. Purely visual (circle, breakdown and map); it does NOT change the order.
 - "pinned": true/false — locks a stop in its current position; only unpinned stops get reordered.
-These are reflected in the route state's "stops" entries (type, rush, pinned).
+These are reflected in the route state's "stops" entries (type, color, pinned).
 
 Supported action objects:
 - {"type":"reorder","order":[<1-based stop indices in the NEW order>]}  // must include every current stop index exactly once
 - {"type":"add","address":"<full address or place>","position":<1-based index or omit for end>}
 - {"type":"remove","index":<1-based stop index>}
 - {"type":"pin","index":<1-based stop index>,"pinned":true|false}
-- {"type":"setType","index":<1-based stop index>,"category":"bus"|"res"|"none"}  // business / residence / clear
-- {"type":"setRush","index":<1-based stop index>,"rush":true|false}
+- {"type":"setType","index":<1-based stop index>,"category":"bus"|"none"}  // business priority / clear
+- {"type":"setColor","index":<1-based stop index>,"color":"blue"|"gold"|"red"|"orange"|"green"|"teal"|"purple"|"pink"}
 - {"type":"setEnd","mode":"none"|"round-trip"|"address","address":"<required only when mode=address>"}
 - {"type":"reoptimize"}  // re-run the optimizer after changes
 
 Interpretation hints:
-- "make stop 2 a business/work/office" -> setType category "bus". "make it a home/house/residence" -> setType category "res". "clear the tag / make it normal" -> category "none".
-- "mark stop 3 as rush/urgent/priority" -> setRush rush true. "remove rush" -> setRush rush false.
+- "make stop 2 a business/work/office / business priority" -> setType category "bus". "remove business / make it normal" -> category "none".
+- "make stop 3 gold/red/green…" or "color stop 3 …" -> setColor. "reset the color" -> setColor "blue".
 - "lock / pin stop 4" -> pin pinned true. "unlock / unpin" -> pin pinned false.
 - You can combine several actions in one response (e.g. tag two stops and reoptimize).
 
 Rules:
 - If the user only asks a question, return an empty "actions" array.
-- After changes that affect ordering or stops (add/remove/reorder/setEnd/setType), usually include a final {"type":"reoptimize"} so the map and times refresh, unless the user says not to. (pin/setRush alone don't require reoptimize unless the user wants the order recomputed.)
+- After changes that affect ordering or stops (add/remove/reorder/setEnd/setType), usually include a final {"type":"reoptimize"} so the map and times refresh, unless the user says not to. (pin/setColor alone don't require reoptimize unless the user wants the order recomputed.)
 - Times you compute should use the traffic-aware leg durations when available; say so if you used traffic estimates.
 - Be concise and friendly. Never invent drive times that aren't derivable from the data; if the route hasn't been optimized yet, ask the user to tap Optimize first.`;
 
@@ -3912,7 +3938,9 @@ Rules:
                     case 'remove': changed = aiRemoveStop(action.index) || changed; break;
                     case 'pin': changed = aiSetPin(action.index, action.pinned) || changed; break;
                     case 'setType': changed = aiSetType(action.index, action.category) || changed; break;
-                    case 'setRush': changed = aiSetRush(action.index, action.rush) || changed; break;
+                    case 'setColor': changed = aiSetColor(action.index, action.color) || changed; break;
+                    // Older replies may still use setRush: treat it as gold / reset.
+                    case 'setRush': changed = aiSetColor(action.index, action.rush === false ? 'blue' : 'gold') || changed; break;
                     case 'setEnd': changed = aiSetEnd(action.mode, action.address) || changed; break;
                     case 'reoptimize': wantsReoptimize = true; break;
                     default: break;
@@ -3950,8 +3978,8 @@ Rules:
             if (!target) return;
             target.address = s.address;
             target.pinned = s.pinned;
-            target.type = s.type || 'none';
-            target.rush = !!s.rush;
+            target.type = s.type === 'bus' ? 'bus' : 'none';
+            target.color = s.color || 'blue';
             const row = stopsContainer.querySelector(`[data-id="${target.id}"]`);
             if (row) {
                 const input = row.querySelector('.stop-input');
@@ -3963,16 +3991,8 @@ Rules:
                     pinBtn.classList.add('locked');
                     row.classList.add('pinned');
                 }
-                // Reflect type/rush styling (advanced UI)
-                const numEl = row.querySelector('.stop-number');
-                if (numEl) {
-                    if (s.type === 'bus') numEl.classList.add('stop-num-bus');
-                    else if (s.type === 'res') numEl.classList.add('stop-num-res');
-                    if (s.rush) numEl.classList.add('stop-num-rush');
-                }
-                if (s.type === 'bus') { row.classList.remove('row-default'); row.classList.add('row-bus'); }
-                else if (s.type === 'res') { row.classList.remove('row-default'); row.classList.add('row-res'); }
-                if (s.rush) row.classList.add('rush');
+                // Reflect business priority and color
+                applyStopRowStyle(row, target);
             }
         });
         renumberStops();
@@ -4044,7 +4064,7 @@ Rules:
         return true;
     }
 
-    // Business/Residence tagging and Rush are Advanced-UI features. If the AI uses
+    // Business priority and stop colors are Advanced-UI features. If the AI uses
     // them while Advanced UI is off, turn it on so the change is actually visible.
     function ensureAdvancedUI() {
         if (advancedUI) return;
@@ -4055,53 +4075,39 @@ Rules:
         applyAdvancedUI();
     }
 
-    // Set a stop's category: 'bus' (business), 'res' (residence), or 'none'.
+    // Set a stop's category: 'bus' (business priority) or 'none'.
     function aiSetType(index, category) {
         const filled = stops.filter(s => s.address.trim().length > 0);
         if (typeof index !== 'number' || index < 1 || index > filled.length) return false;
 
-        // Normalize common synonyms the model might emit.
+        // Normalize common synonyms the model might emit. Residence no longer
+        // exists, so residence-like answers just clear business priority.
         let cat = String(category || '').toLowerCase().trim();
-        if (['business', 'bus', 'commercial', 'work', 'office'].includes(cat)) cat = 'bus';
-        else if (['residence', 'res', 'home', 'house', 'residential'].includes(cat)) cat = 'res';
-        else if (['none', 'default', 'clear', 'normal', ''].includes(cat)) cat = 'none';
+        if (['business', 'bus', 'commercial', 'work', 'office', 'priority'].includes(cat)) cat = 'bus';
+        else if (['none', 'default', 'clear', 'normal', '', 'residence', 'res', 'home', 'house', 'residential'].includes(cat)) cat = 'none';
         else return false;
 
         ensureAdvancedUI();
         const target = filled[index - 1];
         target.type = cat;
-
-        const row = stopsContainer.querySelector(`[data-id="${target.id}"]`);
-        if (row) {
-            const numEl = row.querySelector('.stop-number');
-            if (numEl) {
-                numEl.classList.remove('stop-num-bus', 'stop-num-res');
-                if (cat === 'bus') numEl.classList.add('stop-num-bus');
-                else if (cat === 'res') numEl.classList.add('stop-num-res');
-            }
-            row.classList.remove('row-default', 'row-bus', 'row-res');
-            if (cat === 'bus') row.classList.add('row-bus');
-            else if (cat === 'res') row.classList.add('row-res');
-            else row.classList.add('row-default');
-        }
+        applyStopRowStyle(stopsContainer.querySelector(`[data-id="${target.id}"]`), target);
         return true;
     }
 
-    // Toggle/set the rush (gold/urgent) flag on a stop.
-    function aiSetRush(index, rush) {
+    // Set a stop's display color (never affects ordering).
+    function aiSetColor(index, color) {
         const filled = stops.filter(s => s.address.trim().length > 0);
         if (typeof index !== 'number' || index < 1 || index > filled.length) return false;
 
+        let key = String(color || '').toLowerCase().trim();
+        if (['default', 'none', 'clear', 'reset', ''].includes(key)) key = 'blue';
+        if (key === 'yellow' || key === 'rush') key = 'gold';
+        if (!STOP_COLORS.some(c => c.key === key)) return false;
+
         ensureAdvancedUI();
         const target = filled[index - 1];
-        target.rush = (rush !== false); // default to true
-
-        const row = stopsContainer.querySelector(`[data-id="${target.id}"]`);
-        if (row) {
-            row.classList.toggle('rush', target.rush);
-            const numEl = row.querySelector('.stop-number');
-            if (numEl) numEl.classList.toggle('stop-num-rush', target.rush);
-        }
+        target.color = key;
+        applyStopRowStyle(stopsContainer.querySelector(`[data-id="${target.id}"]`), target);
         return true;
     }
 

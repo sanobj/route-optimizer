@@ -452,12 +452,44 @@ body {
     -webkit-tap-highlight-color: rgba(0,0,0,0.2);
 }
 
-.stop-number.stop-num-bus {
-    background: #ff8c00;
+/* Color picker: a ring of 8 swatches centered on the tapped circle */
+.color-picker {
+    position: fixed;
+    width: 0;
+    height: 0;
+    z-index: 300;
 }
 
-.stop-number.stop-num-res {
-    background: #9c27b0;
+.color-picker::before {
+    content: '';
+    position: absolute;
+    left: -72px;
+    top: -72px;
+    width: 144px;
+    height: 144px;
+    border-radius: 50%;
+    background: var(--surface);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+    border: 1px solid var(--border);
+}
+
+.color-swatch {
+    position: absolute;
+    left: -16px;
+    top: -16px;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.9);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.color-swatch.selected {
+    outline: 3px solid var(--text);
+    outline-offset: 1px;
 }
 
 /* Modal */
@@ -795,25 +827,17 @@ body {
     background: var(--danger);
 }
 
-.breakdown-label.breakdown-bus {
-    background: #ff8c00;
-}
-
-.breakdown-label.breakdown-res {
-    background: #9c27b0;
-}
-
-/* Rush: keep the box color (bus orange / res purple) but turn the number gold.
-   A gold ring + text shadow keeps it legible against orange/purple boxes. */
-.breakdown-label.breakdown-rush {
-    color: #ffd700;
-    box-shadow: inset 0 0 0 2px #ffd700;
-    text-shadow: 0 0 2px rgba(0, 0, 0, 0.6);
-}
-
-/* Rush with no type (plain stop) still needs a visible box */
-.breakdown-label.breakdown-rush:not(.breakdown-bus):not(.breakdown-res) {
-    background: #555;
+.breakdown-bus-tag {
+    display: inline-block;
+    font-size: 0.62rem;
+    font-weight: 700;
+    color: #ff8c00;
+    border: 1px solid #ff8c00;
+    border-radius: 4px;
+    padding: 0 4px;
+    margin-right: 2px;
+    vertical-align: middle;
+    text-transform: uppercase;
 }
 
 .breakdown-arrow {
@@ -1349,44 +1373,34 @@ body {
     z-index: 0;
 }
 
-.stop-number.stop-num-rush {
-    background: var(--warning);
-    color: #000;
-}
-
-.swipe-type-bg {
+/* Revealed behind a row while swiping right */
+.swipe-bus-bg {
     position: absolute;
     left: 0;
     right: 0;
-    background: var(--surface-alt);
+    background: rgba(255, 140, 0, 0.35);
+    color: #fff;
     display: flex;
     align-items: center;
     justify-content: flex-start;
-    gap: 6px;
-    padding-left: 10px;
+    padding-left: 14px;
     font-weight: 700;
     font-size: 0.85rem;
     border-radius: 8px;
     z-index: 0;
+    transition: background 0.15s ease;
 }
 
-.swipe-type-btn {
-    padding: 6px 12px;
-    border: none;
-    border-radius: 6px;
-    font-size: 0.8rem;
-    font-weight: 700;
-    cursor: pointer;
-}
-
-.swipe-bus-btn {
+.swipe-bus-bg.armed {
     background: #ff8c00;
-    color: white;
 }
 
-.swipe-res-btn {
-    background: #9c27b0;
-    color: white;
+.swipe-bus-bg.swipe-bus-remove {
+    background: rgba(120, 120, 120, 0.35);
+}
+
+.swipe-bus-bg.swipe-bus-remove.armed {
+    background: #777;
 }
 
 .input-row {
@@ -1442,28 +1456,6 @@ body {
     background: rgba(234, 67, 53, 0.1);
 }
 
-/* Rush row highlight (swipe right) */
-.input-row.rush {
-    background: rgba(255, 183, 77, 0.15);
-    border-left: 3px solid var(--warning);
-    padding-left: 8px;
-    border-radius: 6px;
-}
-
-.input-row.rush .stop-number {
-    background: var(--warning);
-    color: #000;
-}
-
-.input-row.rush .stop-number.stop-num-bus {
-    background: var(--warning);
-    color: #000;
-}
-
-.input-row.rush .stop-number.stop-num-res {
-    background: var(--warning);
-    color: #000;
-}
 
 
 /* Row type highlights */
@@ -1472,14 +1464,12 @@ body {
     padding-left: 8px;
 }
 
+/* Business priority: orange edge and a light orange tint */
 .input-row.row-bus {
     border-left: 3px solid #ff8c00;
     padding-left: 8px;
-}
-
-.input-row.row-res {
-    border-left: 3px solid #9c27b0;
-    padding-left: 8px;
+    background: rgba(255, 140, 0, 0.12);
+    border-radius: 6px;
 }
 
 /* End Mode Selector */
