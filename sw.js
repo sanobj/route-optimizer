@@ -1,10 +1,10 @@
 // Service Worker for Route Optimizer PWA
-const CACHE_NAME = 'route-optimizer-v202';
+const CACHE_NAME = 'route-optimizer-v203';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',
-    './styles.css?v=202',
-    './app.js?v=202',
+    './styles.css?v=203',
+    './app.js?v=203',
     './manifest.json'
 ];
 

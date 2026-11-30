@@ -560,7 +560,7 @@
 
 
     // App version tag in settings (keep in sync with sw.js CACHE_NAME)
-    const APP_VERSION = 'v202';
+    const APP_VERSION = 'v203';
     const appVersionEl = document.getElementById('app-version');
     if (appVersionEl) appVersionEl.textContent = APP_VERSION;
 
@@ -2771,12 +2771,10 @@
         const hasCenterColor = center.key !== 'blue';
         const innerFill = hasCenterColor ? center.hex : 'white';
         const textFill = hasCenterColor ? center.text : color;
-        // Thin white ring keeps a colored center visible on any pin body.
-        const innerRing = hasCenterColor ? ' stroke="white" stroke-width="2"' : '';
         const svg = `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(`
             <svg xmlns="http://www.w3.org/2000/svg" width="32" height="40" viewBox="0 0 32 40">
                 <path d="M16 0C7.2 0 0 7.2 0 16c0 12 16 24 16 24s16-12 16-24C32 7.2 24.8 0 16 0z" fill="${color}"/>
-                <circle cx="16" cy="16" r="10" fill="${innerFill}"${innerRing}/>
+                <circle cx="16" cy="16" r="10" fill="${innerFill}"/>
                 <text x="16" y="21" text-anchor="middle" font-size="12" font-weight="bold" fill="${textFill}">${label}</text>
             </svg>
         `)}`;
