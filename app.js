@@ -294,7 +294,6 @@
         // Hide summary and actions
         routeSummary.classList.add('hidden');
         resultActions.classList.add('hidden');
-        if (mapFilterRow) mapFilterRow.classList.add('hidden');
 
         // Clear map
         if (directionsRenderer) directionsRenderer.setDirections({ routes: [] });
@@ -514,7 +513,7 @@
 
 
     // App version tag in settings (keep in sync with sw.js CACHE_NAME)
-    const APP_VERSION = 'v197';
+    const APP_VERSION = 'v198';
     const appVersionEl = document.getElementById('app-version');
     if (appVersionEl) appVersionEl.textContent = APP_VERSION;
 
@@ -2288,7 +2287,7 @@
         resultActions.innerHTML = navHtml + `<button id="save-route-btn" class="btn btn-save" onclick="window._saveCurrentRoute()">💾 Save Route</button>`;
         resultActions.classList.remove('hidden');
 
-        if (mapFilterRow && advancedUI) mapFilterRow.classList.remove('hidden');
+
 
         // Save optimized route for single-route navigation fallback
         optimizedRoute = {
@@ -2774,42 +2773,6 @@
         }
     };
 
-    // ===== MAP FILTER (Advanced UI) =====
-    const mapFilterRow = document.getElementById('map-filter-row');
-    if (mapFilterRow) {
-        mapFilterRow.querySelectorAll('.map-filter-btn').forEach(btn => {
-            btn.addEventListener('click', () => {
-                mapFilterRow.querySelectorAll('.map-filter-btn').forEach(b => b.classList.remove('active'));
-                btn.classList.add('active');
-                applyMapFilter(btn.dataset.filter);
-            });
-        });
-    }
-
-    function applyMapFilter(filter) {
-        if (!window._routeMarkers) return;
-        window._routeMarkers.forEach(item => {
-            if (filter === 'all') {
-                item.marker.setVisible(true);
-            } else if (filter === 'bus') {
-                item.marker.setVisible(item.type === 'bus' || item.type === 'start');
-            } else if (filter === 'other') {
-                item.marker.setVisible(item.type !== 'bus');
-            }
-        });
-        // Show/hide polylines
-        if (window._routePolylines) {
-            window._routePolylines.forEach(item => {
-                if (filter === 'all') {
-                    item.polyline.setVisible(true);
-                } else if (filter === 'bus') {
-                    item.polyline.setVisible(item.type === 'bus' || item.type === 'start');
-                } else if (filter === 'other') {
-                    item.polyline.setVisible(item.type !== 'bus');
-                }
-            });
-        }
-    }
 
     function reorderStopsToMatch(orderedAddresses, excludeLast) {
         // Reorder the stops array and DOM to match the optimized route order
@@ -3115,7 +3078,7 @@
         `;
         routeSummary.classList.remove('hidden');
         resultActions.classList.remove('hidden');
-        if (mapFilterRow && advancedUI) mapFilterRow.classList.remove('hidden');
+
 
         // Toggle breakdown on click
         routeSummary.onclick = () => {

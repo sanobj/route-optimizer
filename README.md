@@ -30,7 +30,7 @@ A Progressive Web App that optimizes multi-stop driving routes for the fastest/s
 
 - 🟠 **Business priority** — swipe right on a stop to mark it as a business (swipe right again to remove). Businesses always route first.
 - 🎨 **Stop colors** — tap the numbered circle to pick one of 8 colors. The color shows on the circle, in the breakdown and on the map, and doesn't affect the order.
-- 🗺️ **Map filter** — All/Bus/Other tabs above the map to view specific stops only.
+
 - 🎨 **Color-coded** route lines, map markers, and breakdown labels by stop color.
 - 👆 **Swipe left** on addresses, saved routes, or history cards to delete.
 

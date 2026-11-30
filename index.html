@@ -10,7 +10,7 @@
     <title>Route Optimizer</title>
     <link rel="manifest" href="manifest.json">
     <link rel="apple-touch-icon" href="icon-192.png">
-    <link rel="stylesheet" href="styles.css?v=197">
+    <link rel="stylesheet" href="styles.css?v=198">
 </head>
 <body>
     <div id="app">
@@ -168,7 +168,7 @@
                     <p class="indent">◦ <span class="info-dot" style="background:#ff8c00;"></span> Business stops are always routed first</p>
                     <p>• Stop colors (tap the numbered circle to pick one of 8 colors)</p>
                     <p class="indent">◦ Shown on the circle, in the breakdown and on the map. Colors don't change the order.</p>
-                    <p>• Map filter: All / Bus / Other</p>
+
                     <p>• Swipe left on any address to delete it</p>
                 </div>
                 <div class="modal-actions">
@@ -219,12 +219,6 @@
         <!-- Route Summary (shown after optimization) -->
         <div id="route-summary" class="route-summary hidden"></div>
 
-        <!-- Map Filter (Advanced UI only) -->
-        <div class="map-filter-row hidden" id="map-filter-row">
-            <button class="map-filter-btn active" data-filter="all">All</button>
-            <button class="map-filter-btn" data-filter="bus">Bus</button>
-            <button class="map-filter-btn" data-filter="other">Other</button>
-        </div>
 
         <!-- Map Section -->
         <div id="map" class="map-container"></div>
@@ -253,6 +247,6 @@
         </div>
     </div>
 
-    <script src="app.js?v=197"></script>
+    <script src="app.js?v=198"></script>
 </body>
 </html>
