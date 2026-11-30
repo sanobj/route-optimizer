@@ -27,6 +27,9 @@
         { key: 'pink',   name: 'Pink',   hex: '#d81b60', text: '#ffffff' },
     ];
 
+    // Business priority color on the map (pin, badge, route line edge).
+    const BUSINESS_HEX = '#ff8c00';
+
     // Apply theme immediately to prevent flash
     if (darkMode) document.documentElement.setAttribute('data-theme', 'dark');
     if (advancedUI) document.documentElement.setAttribute('data-advanced-ui', 'true');
@@ -183,6 +186,42 @@
     // Row class for business priority (Advanced UI only).
     function rowTypeClass(type) {
         return advancedUI ? (type === 'bus' ? ' row-bus' : ' row-default') : '';
+    }
+
+    // Map color for a stop: its chosen color, else orange for a business,
+    // else the fallback (default blue, or red for the end).
+    function stopMapColor(stop, fallbackHex) {
+        const c = getStopColor(stop && stop.color);
+        if (c.key !== 'blue') return c.hex;
+        if (stop && stop.type === 'bus') return BUSINESS_HEX;
+        return fallbackHex;
+    }
+
+    // Draw one route leg. A business stop with its own color gets an orange
+    // edge under the colored line so both colors show.
+    function drawLegPolyline(path, stop, legType, fallbackHex) {
+        const isBusiness = !!(stop && stop.type === 'bus');
+        const hasOwnColor = getStopColor(stop && stop.color).key !== 'blue';
+        if (isBusiness && hasOwnColor) {
+            const edge = new google.maps.Polyline({
+                path: path,
+                strokeColor: BUSINESS_HEX,
+                strokeOpacity: 0.95,
+                strokeWeight: 10,
+                zIndex: 1,
+                map: map,
+            });
+            window._routePolylines.push({ polyline: edge, type: legType });
+        }
+        const line = new google.maps.Polyline({
+            path: path,
+            strokeColor: stopMapColor(stop, fallbackHex),
+            strokeOpacity: (isBusiness && hasOwnColor) ? 1 : 0.8,
+            strokeWeight: 5,
+            zIndex: 2,
+            map: map,
+        });
+        window._routePolylines.push({ polyline: line, type: legType });
     }
 
     function applyStopRowStyle(row, stop) {
@@ -513,7 +552,7 @@
 
 
     // App version tag in settings (keep in sync with sw.js CACHE_NAME)
-    const APP_VERSION = 'v198';
+    const APP_VERSION = 'v199';
     const appVersionEl = document.getElementById('app-version');
     if (appVersionEl) appVersionEl.textContent = APP_VERSION;
 
@@ -2136,27 +2175,14 @@
                 });
                 const polylinePath = path.length > 0 ? path : [leg.start_location, leg.end_location];
 
-                // Determine color based on the stop this leg leads to
-                let strokeColor = '#4285F4';
-                let legType = 'none';
+                // Color comes from the stop this leg leads to
+                let legStop = null;
                 if (polylineStopIdx < filledStopsAfterReorder.length) {
-                    const stop = filledStopsAfterReorder[polylineStopIdx];
-                    if (stop) {
-                        const sc = getStopColor(stop.color);
-                        if (sc.key !== 'blue') strokeColor = sc.hex;
-                        if (stop.type === 'bus') legType = 'bus';
-                    }
+                    legStop = filledStopsAfterReorder[polylineStopIdx] || null;
                     polylineStopIdx++;
                 }
-
-                const polyline = new google.maps.Polyline({
-                    path: polylinePath,
-                    strokeColor: strokeColor,
-                    strokeOpacity: 0.8,
-                    strokeWeight: 5,
-                    map: map,
-                });
-                window._routePolylines.push({ polyline, type: legType });
+                const legType = (legStop && legStop.type === 'bus') ? 'bus' : 'none';
+                drawLegPolyline(polylinePath, legStop, legType, '#4285F4');
             });
         });
 
@@ -2179,15 +2205,14 @@
                 if (endMode === 'none') {
                     const lastStop = filledStopsAfterReorder[filledStopsAfterReorder.length - 1];
                     if (lastStop) {
-                        const lc = getStopColor(lastStop.color);
-                        if (lc.key !== 'blue') color = lc.hex;
+                        color = stopMapColor(lastStop, color);
                         if (lastStop.type === 'bus') markerType = 'bus';
                     }
                 }
             } else {
                 // Match to reordered stops array
                 const stop = filledStopsAfterReorder[i];
-                color = getStopColor(stop && stop.color).hex;
+                color = stopMapColor(stop, '#1a73e8');
                 if (stop && stop.type === 'bus') markerType = 'bus';
             }
             addNumberedMarker(item.leg.end_location, label, color, item.leg.end_address, markerType);
@@ -2732,11 +2757,21 @@
         // Light colors (gold) are hard to read on white, so use black for those.
         const light = STOP_COLORS.some(c => c.hex === color && c.text === '#000000');
         const textFill = light ? '#000' : color;
+        // Business stops: orange outline when the pin has another color, plus an
+        // orange "B" badge, so business and the chosen color both show.
+        const isBusiness = stopType === 'bus';
+        const outline = (isBusiness && color !== BUSINESS_HEX)
+            ? ` stroke="${BUSINESS_HEX}" stroke-width="3" stroke-linejoin="round"` : '';
+        const badge = isBusiness
+            ? `<circle cx="30" cy="6" r="7" fill="${BUSINESS_HEX}" stroke="white" stroke-width="1.5"/>` +
+              `<text x="30" y="9.5" text-anchor="middle" font-size="9" font-weight="bold" fill="white">B</text>`
+            : '';
         const svg = `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(`
-            <svg xmlns="http://www.w3.org/2000/svg" width="32" height="40" viewBox="0 0 32 40">
-                <path d="M16 0C7.2 0 0 7.2 0 16c0 12 16 24 16 24s16-12 16-24C32 7.2 24.8 0 16 0z" fill="${color}"/>
+            <svg xmlns="http://www.w3.org/2000/svg" width="40" height="44" viewBox="-2 -2 40 44">
+                <path d="M16 0C7.2 0 0 7.2 0 16c0 12 16 24 16 24s16-12 16-24C32 7.2 24.8 0 16 0z" fill="${color}"${outline}/>
                 <circle cx="16" cy="16" r="10" fill="${innerFill}"/>
                 <text x="16" y="21" text-anchor="middle" font-size="12" font-weight="bold" fill="${textFill}">${label}</text>
+                ${badge}
             </svg>
         `)}`;
 
@@ -2745,8 +2780,9 @@
             map: map,
             icon: {
                 url: svg,
-                scaledSize: new google.maps.Size(32, 40),
-                anchor: new google.maps.Point(16, 40),
+                scaledSize: new google.maps.Size(40, 44),
+                // Pin tip is at (16, 40) in the -2,-2 viewBox -> (18, 42) in pixels
+                anchor: new google.maps.Point(18, 42),
             },
         });
 
@@ -2958,14 +2994,13 @@
                 // In No End mode, the last stop is a user stop — use its color if one was picked
                 if (endMode === 'none') {
                     const lastStop = stops[stops.length - 1];
-                    const lc = getStopColor(lastStop && lastStop.color);
-                    if (lc.key !== 'blue') color = lc.hex;
+                    color = stopMapColor(lastStop, color);
                     if (lastStop && lastStop.type === 'bus') markerType = 'bus';
                 }
             } else {
                 // Match by index in the reordered stops array
                 const stop = stops[i];
-                color = getStopColor(stop && stop.color).hex;
+                color = stopMapColor(stop, '#1a73e8');
                 if (stop && stop.type === 'bus') markerType = 'bus';
             }
             addNumberedMarker(leg.end_location, label, color, leg.end_address, markerType);
@@ -2985,9 +3020,7 @@
             else if (endMode === 'none') legStop = stops[stops.length - 1];
             let legType = legStop ? (legStop.type === 'bus' ? 'bus' : 'none') : 'end';
 
-            let strokeColor = '#4285F4'; // default blue
-            const legColor = getStopColor(legStop && legStop.color);
-            if (legStop && legColor.key !== 'blue') strokeColor = legColor.hex;
+
 
             // Build path from leg steps
             const path = [];
@@ -3001,15 +3034,7 @@
             // If geometry library isn't loaded, use lat_lngs from step
             const polylinePath = path.length > 0 ? path : [leg.start_location, leg.end_location];
 
-            const polyline = new google.maps.Polyline({
-                path: polylinePath,
-                strokeColor: strokeColor,
-                strokeOpacity: 0.8,
-                strokeWeight: 5,
-                map: map,
-            });
-
-            window._routePolylines.push({ polyline, type: legType });
+            drawLegPolyline(polylinePath, legStop, legType, '#4285F4');
         });
 
         // Calculate totals (traffic-aware when available)
