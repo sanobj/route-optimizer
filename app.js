@@ -2171,6 +2171,10 @@
         const minutes = Math.round((totalDuration % 3600) / 60);
         const timeStr = hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
         const timeLabel = anyTraffic ? 'Time (with traffic)' : 'Total Time';
+        const trafficDelayTotal = allLegs.reduce((sum, item) => sum + legTrafficDelaySecs(item.leg), 0);
+        const trafficStatHtml = (anyTraffic && trafficDelayTotal >= 60)
+            ? `<div class="stat"><div class="stat-value">+${formatDurationSecs(trafficDelayTotal)}</div><div class="stat-label">Traffic Delay</div></div>`
+            : '';
 
         // Breakdown (traffic-aware when available)
         const batchedLegValues = [];
@@ -2180,7 +2184,7 @@
         allLegs.forEach((item, i) => {
             const isLast = i === allLegs.length - 1;
             batchedLegValues.push({ dist: item.leg.distance.value, dur: legDurationSecs(item.leg) });
-            breakdownHtml += `<div class="breakdown-arrow">↓ ${item.leg.distance.text} · ${legDurationText(item.leg)}${legHasTraffic(item.leg) ? ' 🚦' : ''}</div>`;
+            breakdownHtml += `<div class="breakdown-arrow">↓ ${item.leg.distance.text} · ${legDurationText(item.leg)}${legHasTraffic(item.leg) ? ' 🚦' : ''}${legTrafficDelayHtml(item.leg)}</div>`;
             const label = isLast ? 'End' : `${legNum}`;
             let cls = isLast ? 'breakdown-end' : '';
             // Box color = type (bus/res); number color = gold if rush. Advanced UI only.
@@ -2201,6 +2205,7 @@
                     <div class="stat-value">${timeStr}</div>
                     <div class="stat-label">${timeLabel}</div>
                 </div>
+                ${trafficStatHtml}
                 <div class="stat">
                     <div class="stat-value">${distanceMiles} mi</div>
                     <div class="stat-label">Total Distance</div>
@@ -2378,6 +2383,20 @@
     // True if this leg carries a traffic-aware duration (so we can label it).
     function legHasTraffic(leg) {
         return !!(leg && leg.duration_in_traffic && typeof leg.duration_in_traffic.value === 'number');
+    }
+
+    // Extra seconds a leg takes because of traffic (traffic duration minus free-flow).
+    // Never negative; 0 when no traffic data is available.
+    function legTrafficDelaySecs(leg) {
+        if (!legHasTraffic(leg) || !leg.duration || typeof leg.duration.value !== 'number') return 0;
+        return Math.max(0, leg.duration_in_traffic.value - leg.duration.value);
+    }
+
+    // Small inline label like " (+4m traffic)"; empty when the delay is under a minute.
+    function legTrafficDelayHtml(leg) {
+        const delay = legTrafficDelaySecs(leg);
+        if (delay < 60) return '';
+        return ` <span class="breakdown-traffic">(+${formatDurationSecs(delay)} traffic)</span>`;
     }
 
     // Format seconds into "1h 23m" / "23m" / "45s"
@@ -2882,6 +2901,10 @@
         const minutes = Math.round((totalDuration % 3600) / 60);
         const timeStr = hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
         const timeLabel = anyTraffic ? 'Time (with traffic)' : 'Total Time';
+        const trafficDelayTotal = legs.reduce((sum, leg) => sum + legTrafficDelaySecs(leg), 0);
+        const trafficStatHtml = (anyTraffic && trafficDelayTotal >= 60)
+            ? `<div class="stat"><div class="stat-value">+${formatDurationSecs(trafficDelayTotal)}</div><div class="stat-label">Traffic Delay</div></div>`
+            : '';
 
         // Build leg breakdown HTML
         const routeLegValues = [];
@@ -2891,7 +2914,7 @@
         // Show each leg's distance/time then the next address (traffic-aware)
         legs.forEach((leg, i) => {
             routeLegValues.push({ dist: leg.distance.value, dur: legDurationSecs(leg) });
-            breakdownHtml += `<div class="breakdown-arrow">↓ ${leg.distance.text} · ${legDurationText(leg)}${legHasTraffic(leg) ? ' 🚦' : ''}</div>`;
+            breakdownHtml += `<div class="breakdown-arrow">↓ ${leg.distance.text} · ${legDurationText(leg)}${legHasTraffic(leg) ? ' 🚦' : ''}${legTrafficDelayHtml(leg)}</div>`;
             const isLast = i === legs.length - 1;
             const label = isLast ? 'End' : `${i + 1}`;
             let cls = isLast ? 'breakdown-end' : '';
@@ -2913,6 +2936,7 @@
                     <div class="stat-value">${timeStr}</div>
                     <div class="stat-label">${timeLabel}</div>
                 </div>
+                ${trafficStatHtml}
                 <div class="stat">
                     <div class="stat-value">${distanceMiles} mi</div>
                     <div class="stat-label">Total Distance</div>

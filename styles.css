@@ -823,6 +823,11 @@ body {
     padding-left: 8px;
 }
 
+.breakdown-traffic {
+    color: #e67e22;
+    font-weight: 600;
+}
+
 .breakdown-selectable {
     cursor: pointer;
     border-radius: 6px;
