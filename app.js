@@ -16,18 +16,19 @@
 
     // Stop colors (tap the numbered circle). Purely visual: color never affects
     // ordering. 'blue' is the default and uses the theme's primary color.
+    // Orange is left out on purpose: it means business on the map.
     const STOP_COLORS = [
         { key: 'blue',   name: 'Blue',   hex: '#1a73e8', text: '#ffffff' },
         { key: 'gold',   name: 'Gold',   hex: '#ffb300', text: '#000000' },
         { key: 'red',    name: 'Red',    hex: '#e53935', text: '#ffffff' },
-        { key: 'orange', name: 'Orange', hex: '#f57c00', text: '#ffffff' },
+
         { key: 'green',  name: 'Green',  hex: '#43a047', text: '#ffffff' },
         { key: 'teal',   name: 'Teal',   hex: '#00897b', text: '#ffffff' },
         { key: 'purple', name: 'Purple', hex: '#8e24aa', text: '#ffffff' },
-        { key: 'pink',   name: 'Pink',   hex: '#d81b60', text: '#ffffff' },
+
     ];
 
-    // Business priority color on the map (pin, badge, route line edge).
+    // Business priority color on the map (pin body and route line).
     const BUSINESS_HEX = '#ff8c00';
 
     // Apply theme immediately to prevent flash
@@ -188,14 +189,6 @@
         return advancedUI ? (type === 'bus' ? ' row-bus' : ' row-default') : '';
     }
 
-    // Map color for a stop: its chosen color, else orange for a business,
-    // else the fallback (default blue, or red for the end).
-    function stopMapColor(stop, fallbackHex) {
-        const c = getStopColor(stop && stop.color);
-        if (c.key !== 'blue') return c.hex;
-        if (stop && stop.type === 'bus') return BUSINESS_HEX;
-        return fallbackHex;
-    }
 
     // Map pin body: orange for a business, else the fallback (blue, or red for
     // the end). The chosen color goes in the pin's center circle instead.
@@ -203,28 +196,14 @@
         return (stop && stop.type === 'bus') ? BUSINESS_HEX : fallbackHex;
     }
 
-    // Draw one route leg. A business stop with its own color gets an orange
-    // edge under the colored line so both colors show.
+    // Draw one route leg: orange when it leads to a business, otherwise blue.
+    // The stop's chosen color is only used on the pin, not the line.
     function drawLegPolyline(path, stop, legType, fallbackHex) {
-        const isBusiness = !!(stop && stop.type === 'bus');
-        const hasOwnColor = getStopColor(stop && stop.color).key !== 'blue';
-        if (isBusiness && hasOwnColor) {
-            const edge = new google.maps.Polyline({
-                path: path,
-                strokeColor: BUSINESS_HEX,
-                strokeOpacity: 0.95,
-                strokeWeight: 10,
-                zIndex: 1,
-                map: map,
-            });
-            window._routePolylines.push({ polyline: edge, type: legType });
-        }
         const line = new google.maps.Polyline({
             path: path,
-            strokeColor: stopMapColor(stop, fallbackHex),
-            strokeOpacity: (isBusiness && hasOwnColor) ? 1 : 0.8,
+            strokeColor: pinBodyColor(stop, fallbackHex),
+            strokeOpacity: 0.8,
             strokeWeight: 5,
-            zIndex: 2,
             map: map,
         });
         window._routePolylines.push({ polyline: line, type: legType });
@@ -558,7 +537,7 @@
 
 
     // App version tag in settings (keep in sync with sw.js CACHE_NAME)
-    const APP_VERSION = 'v200';
+    const APP_VERSION = 'v201';
     const appVersionEl = document.getElementById('app-version');
     if (appVersionEl) appVersionEl.textContent = APP_VERSION;
 
@@ -2771,18 +2750,11 @@
         const textFill = hasCenterColor ? center.text : color;
         // Thin white ring keeps a colored center visible on any pin body.
         const innerRing = hasCenterColor ? ' stroke="white" stroke-width="2"' : '';
-        // Business stops also get an orange "B" badge.
-        const isBusiness = stopType === 'bus';
-        const badge = isBusiness
-            ? `<circle cx="30" cy="6" r="7" fill="${BUSINESS_HEX}" stroke="white" stroke-width="1.5"/>` +
-              `<text x="30" y="9.5" text-anchor="middle" font-size="9" font-weight="bold" fill="white">B</text>`
-            : '';
         const svg = `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(`
-            <svg xmlns="http://www.w3.org/2000/svg" width="40" height="44" viewBox="-2 -2 40 44">
+            <svg xmlns="http://www.w3.org/2000/svg" width="32" height="40" viewBox="0 0 32 40">
                 <path d="M16 0C7.2 0 0 7.2 0 16c0 12 16 24 16 24s16-12 16-24C32 7.2 24.8 0 16 0z" fill="${color}"/>
                 <circle cx="16" cy="16" r="10" fill="${innerFill}"${innerRing}/>
                 <text x="16" y="21" text-anchor="middle" font-size="12" font-weight="bold" fill="${textFill}">${label}</text>
-                ${badge}
             </svg>
         `)}`;
 
@@ -2791,9 +2763,8 @@
             map: map,
             icon: {
                 url: svg,
-                scaledSize: new google.maps.Size(40, 44),
-                // Pin tip is at (16, 40) in the -2,-2 viewBox -> (18, 42) in pixels
-                anchor: new google.maps.Point(18, 42),
+                scaledSize: new google.maps.Size(32, 40),
+                anchor: new google.maps.Point(16, 40),
             },
         });
 
@@ -3681,7 +3652,7 @@ ALWAYS reply with a single JSON object (no markdown, no code fences) of this exa
 
 Each stop also has attributes the user can set, and so can you:
 - "category": "bus" (business priority) or "none". Business stops are always routed before all other stops.
-- "color": one of blue, gold, red, orange, green, teal, purple, pink. Purely visual (circle, breakdown and map); it does NOT change the order.
+- "color": one of blue, gold, red, green, teal, purple. Purely visual (circle, breakdown and map pin center); it does NOT change the order. Orange is not a color choice: it marks business stops.
 - "pinned": true/false — locks a stop in its current position; only unpinned stops get reordered.
 These are reflected in the route state's "stops" entries (type, color, pinned).
 
@@ -3691,7 +3662,7 @@ Supported action objects:
 - {"type":"remove","index":<1-based stop index>}
 - {"type":"pin","index":<1-based stop index>,"pinned":true|false}
 - {"type":"setType","index":<1-based stop index>,"category":"bus"|"none"}  // business priority / clear
-- {"type":"setColor","index":<1-based stop index>,"color":"blue"|"gold"|"red"|"orange"|"green"|"teal"|"purple"|"pink"}
+- {"type":"setColor","index":<1-based stop index>,"color":"blue"|"gold"|"red"|"green"|"teal"|"purple"}
 - {"type":"setEnd","mode":"none"|"round-trip"|"address","address":"<required only when mode=address>"}
 - {"type":"reoptimize"}  // re-run the optimizer after changes
 
