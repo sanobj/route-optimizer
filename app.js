@@ -197,6 +197,12 @@
         return fallbackHex;
     }
 
+    // Map pin body: orange for a business, else the fallback (blue, or red for
+    // the end). The chosen color goes in the pin's center circle instead.
+    function pinBodyColor(stop, fallbackHex) {
+        return (stop && stop.type === 'bus') ? BUSINESS_HEX : fallbackHex;
+    }
+
     // Draw one route leg. A business stop with its own color gets an orange
     // edge under the colored line so both colors show.
     function drawLegPolyline(path, stop, legType, fallbackHex) {
@@ -552,7 +558,7 @@
 
 
     // App version tag in settings (keep in sync with sw.js CACHE_NAME)
-    const APP_VERSION = 'v199';
+    const APP_VERSION = 'v200';
     const appVersionEl = document.getElementById('app-version');
     if (appVersionEl) appVersionEl.textContent = APP_VERSION;
 
@@ -2197,6 +2203,7 @@
             const label = isLast ? '●' : String(stopNum);
             let color;
             let markerType = 'none';
+            let centerKey = 'blue'; // chosen color shown in the pin's center
 
             if (isLast) {
                 color = '#ea4335';
@@ -2205,17 +2212,19 @@
                 if (endMode === 'none') {
                     const lastStop = filledStopsAfterReorder[filledStopsAfterReorder.length - 1];
                     if (lastStop) {
-                        color = stopMapColor(lastStop, color);
+                        color = pinBodyColor(lastStop, color);
+                        centerKey = (lastStop && lastStop.color) || 'blue';
                         if (lastStop.type === 'bus') markerType = 'bus';
                     }
                 }
             } else {
                 // Match to reordered stops array
                 const stop = filledStopsAfterReorder[i];
-                color = stopMapColor(stop, '#1a73e8');
+                color = pinBodyColor(stop, '#1a73e8');
+                centerKey = (stop && stop.color) || 'blue';
                 if (stop && stop.type === 'bus') markerType = 'bus';
             }
-            addNumberedMarker(item.leg.end_location, label, color, item.leg.end_address, markerType);
+            addNumberedMarker(item.leg.end_location, label, color, item.leg.end_address, markerType, centerKey);
             if (!isLast) stopNum++;
         });
 
@@ -2752,24 +2761,26 @@
         });
     }
 
-    function addNumberedMarker(position, label, color, address, stopType) {
-        const innerFill = 'white';
-        // Light colors (gold) are hard to read on white, so use black for those.
-        const light = STOP_COLORS.some(c => c.hex === color && c.text === '#000000');
-        const textFill = light ? '#000' : color;
-        // Business stops: orange outline when the pin has another color, plus an
-        // orange "B" badge, so business and the chosen color both show.
+    function addNumberedMarker(position, label, color, address, stopType, centerKey) {
+        // color = pin body (blue default, orange business, red end).
+        // centerKey = the stop's chosen color, shown in the center circle where
+        // the white used to be. No chosen color keeps the white center.
+        const center = getStopColor(centerKey);
+        const hasCenterColor = center.key !== 'blue';
+        const innerFill = hasCenterColor ? center.hex : 'white';
+        const textFill = hasCenterColor ? center.text : color;
+        // Thin white ring keeps a colored center visible on any pin body.
+        const innerRing = hasCenterColor ? ' stroke="white" stroke-width="2"' : '';
+        // Business stops also get an orange "B" badge.
         const isBusiness = stopType === 'bus';
-        const outline = (isBusiness && color !== BUSINESS_HEX)
-            ? ` stroke="${BUSINESS_HEX}" stroke-width="3" stroke-linejoin="round"` : '';
         const badge = isBusiness
             ? `<circle cx="30" cy="6" r="7" fill="${BUSINESS_HEX}" stroke="white" stroke-width="1.5"/>` +
               `<text x="30" y="9.5" text-anchor="middle" font-size="9" font-weight="bold" fill="white">B</text>`
             : '';
         const svg = `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(`
             <svg xmlns="http://www.w3.org/2000/svg" width="40" height="44" viewBox="-2 -2 40 44">
-                <path d="M16 0C7.2 0 0 7.2 0 16c0 12 16 24 16 24s16-12 16-24C32 7.2 24.8 0 16 0z" fill="${color}"${outline}/>
-                <circle cx="16" cy="16" r="10" fill="${innerFill}"/>
+                <path d="M16 0C7.2 0 0 7.2 0 16c0 12 16 24 16 24s16-12 16-24C32 7.2 24.8 0 16 0z" fill="${color}"/>
+                <circle cx="16" cy="16" r="10" fill="${innerFill}"${innerRing}/>
                 <text x="16" y="21" text-anchor="middle" font-size="12" font-weight="bold" fill="${textFill}">${label}</text>
                 ${badge}
             </svg>
@@ -2988,22 +2999,25 @@
             const label = isLast ? '●' : String(i + 1);
             let color;
             let markerType = 'none';
+            let centerKey = 'blue'; // chosen color shown in the pin's center
             if (isLast) {
                 color = '#ea4335'; // red for end
                 markerType = 'end';
                 // In No End mode, the last stop is a user stop — use its color if one was picked
                 if (endMode === 'none') {
                     const lastStop = stops[stops.length - 1];
-                    color = stopMapColor(lastStop, color);
+                    color = pinBodyColor(lastStop, color);
+                        centerKey = (lastStop && lastStop.color) || 'blue';
                     if (lastStop && lastStop.type === 'bus') markerType = 'bus';
                 }
             } else {
                 // Match by index in the reordered stops array
                 const stop = stops[i];
-                color = stopMapColor(stop, '#1a73e8');
+                color = pinBodyColor(stop, '#1a73e8');
+                centerKey = (stop && stop.color) || 'blue';
                 if (stop && stop.type === 'bus') markerType = 'bus';
             }
-            addNumberedMarker(leg.end_location, label, color, leg.end_address, markerType);
+            addNumberedMarker(leg.end_location, label, color, leg.end_address, markerType, centerKey);
         });
 
         // Draw per-leg polylines with type info for filtering
